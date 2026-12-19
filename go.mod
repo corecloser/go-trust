@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/sigstore/sigstore v1.11.3
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
-	go.farcloser.world/filesystem v0.0.0-20261219170649-2734a4e3dcc9
+	go.farcloser.world/filesystem v0.0.0-20261219193402-ff475135b825
 	go.farcloser.world/xos v1.0.0-rc.1.0.20261219170438-0560fdd486de
 	golang.org/x/crypto v0.62.0
 )
