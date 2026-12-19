@@ -73,6 +73,10 @@ golangci:
         rules:
           main:
             allow:
+              - github.com/sigstore/sigstore/pkg/signature # tuftest: what go-tuf signs with
+              - github.com/theupdateframework/go-tuf/v2
+              - go.farcloser.world/filesystem
+              - go.farcloser.world/xos
               - golang.org/x/crypto/blake2b
       wrapcheck:
         ignore-package-globs:

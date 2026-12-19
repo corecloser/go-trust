@@ -98,6 +98,48 @@ A program's tests need a publisher that signs. `minisign/minisigntest`,
 `openpgp/openpgptest` and `cms/cmstest` each make one: it gives out its pin
 and its signatures, and never its key.
 
+## What does the repository I pin publish?
+
+Some publishers do not sign each file for a key a program pins: they run a
+[TUF](https://theupdateframework.io) repository, whose root says which keys sign what it
+publishes, and which changes them as they age. `tuf` reads a file from one. The pin is the
+root the program was built with, and the address of the repository:
+
+```go
+repository, err := tuf.ParseRepository(root, "https://tuf.example.org")
+if err != nil {
+    return err // the pin is no root, or no https URL: nothing was fetched yet
+}
+
+content, err := repository.Target(ctx, "trusted_root.json", tuf.Source{
+    Dir:    kept,   // what the repository published, kept between two calls
+    Client: client, // reads the repository
+}, time.Now())
+```
+
+`Target` returns the file the repository's current metadata names, whole. Every call starts
+from the pin and follows each root published since, so nothing is believed for being on
+disk. What the repository does wrong is `trust.ErrRefused`: metadata not signed as the roots
+require, expired at the time given, or older than what `Dir` keeps, a file that is not the
+one named, a name it does not publish. Any other error is no verdict: the repository could
+not be read, or `Dir` could not be used.
+
+`Dir` keeps what the repository published, the roots among it, and that is what holds the
+repository to its word: once a root was read, the repository as it was before that root is
+refused. A `Dir` is one repository's; calls that share one, in a process or in several, go
+one at a time, and one that waits for its turn waits no longer than its context.
+
+With no `Client` nothing is fetched, and what `Dir` keeps answers for as long as it has not
+expired, verified from the pin as it is with one. The repository then does nothing, so
+nothing is refused but a name the metadata kept does not publish: a `Dir` that does not hold
+the file, that has expired, or that is not what was kept, is `tuf.ErrOffline`.
+
+The client is the caller's, and so are its proxy, its trust store and its timeouts. The
+time is the caller's too, and no time is refused.
+
+`tuf/tuftest` is a repository for a program's tests: it publishes files, changes its keys,
+and is served by any `http.Server`.
+
 ## Developing
 
 Every workflow runs through `just`: `just lint`, `just test`, `just fix`;
