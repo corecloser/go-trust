@@ -1,0 +1,10 @@
+6e3f244471d58578f9a3ab6e1e448472c00a0babab53e2904c0137954aa644f4  curl_8.23.0.5_darwin_arm64.tar.gz
+45d83123e8d3940aeb0df273702a1714e72059a849ca494edf690cbecb619abb  curl_8.23.0.5_darwin_arm64.tar.gz.sbom.json
+5f963b88be16a424eff06e61ccb639b127beaa046598ced5232cedd5661487cb  curl_8.23.0.5_linux_amd64.tar.gz
+bc15e1eb59bf5a6d7056d97dc5804dc61d32cc45dcecb9d7bddd889daa1ab39f  curl_8.23.0.5_linux_amd64.tar.gz.sbom.json
+0e2f36885a6da09208f889a0f7541cae176f82e2bdd1458fb7c4cdb4535423f0  curl_8.23.0.5_linux_arm64.tar.gz
+45d0178d7b9c3219d25c320cb8951ff5a7f457d7c1a31294ae1ded0062e5b644  curl_8.23.0.5_linux_arm64.tar.gz.sbom.json
+994bc1048163951e8c7c424d0fb3985f72c97914c04cea9277ce1aa2a64481b1  curl_8.23.0.5_windows_amd64.tar.gz
+864d59223b1a2d1747505c4ac15ebb3048c974ddbff39cceb630cb87c6e5c40e  curl_8.23.0.5_windows_amd64.tar.gz.sbom.json
+c98dc1ea1e71effff12a9cd0a5faf5f173d8968c23a7a5a5837fd67c82edcedb  curl_8.23.0.5_windows_arm64.tar.gz
+736f44db8eb97967f50c049afe123b157aedccdff5fd4e25dd6d57b5c231e1b5  curl_8.23.0.5_windows_arm64.tar.gz.sbom.json

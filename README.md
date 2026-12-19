@@ -140,6 +140,50 @@ time is the caller's too, and no time is refused.
 `tuf/tuftest` is a repository for a program's tests: it publishes files, changes its keys,
 and is served by any `http.Server`.
 
+## Did the publisher I pin sign this, under the sigstore I pin?
+
+A [sigstore](https://www.sigstore.dev) issues a certificate, good for minutes, to whoever
+proves an identity to it, and its logs and timestamp authorities vouch for when that
+certificate signed. `sigstore` verifies a signature made that way, a sigstore bundle. There
+are two pins. One is the sigstore: its trusted root, the `trusted_root.json` it publishes
+through TUF, and the proof a signature must come with. The other is the publisher: a
+function that judges what the certificate says of who signed, since anyone gets a
+certificate for their own identity.
+
+```go
+authority, err := sigstore.ParseAuthority(trustedRoot, sigstore.Proof{
+    CertificateLogs: 1, // logs that signed they hold the certificate
+    Logs:            1, // transparency logs that hold the signature
+    Times:           1, // times the signature is dated at
+})
+// ...
+statement, err := authority.Signed(digest.SHA256.Of(content), bundle, func(signer sigstore.Signer) error {
+    if signer.Issuer != issuer || signer.Subject != subject {
+        return errNotThePublisher
+    }
+
+    return nil
+})
+```
+
+`Signed` returns nil when the bundle holds and the function accepted its signer, and
+`trust.ErrRefused` otherwise, the function's own error within it. The function is told what
+the certificate says: the issuer, the subject, and what an issuer states of a build (the
+workflow, the repository and its ref, the runner), under Fulcio's names. A publisher is
+often not one exact subject, a workflow at any ref or a tag that matches, which is why the
+judgement is a function and not a value.
+
+A signature is dated by a timestamp authority, or by a log's own date for its entry; the
+second counts toward `Times` only when `Logs` asks for logs.
+
+When the bundle signs a statement about the content, an attestation, `Signed` returns its
+type and its predicate, the JSON that was signed, byte for byte. The content is named by
+its digest, a [go-integrity](https://github.com/corecloser/go-integrity) `digest.Digest`,
+of the algorithm the signature was made over.
+
+Verification reads its arguments and nothing else: no network, and no clock, the
+certificate being held to the times the proof dates the signature at.
+
 ## Developing
 
 Every workflow runs through `just`: `just lint`, `just test`, `just fix`;
