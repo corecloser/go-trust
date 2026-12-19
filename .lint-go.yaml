@@ -65,3 +65,15 @@
 #   unshipped:                       # the main packages under cmd/ no release ships (book/releasing.md):
 #     - ./cmd/gen                    #   built and run from the tree; one command per entry, read by
 #                                    #   limen's workflows rule, nothing for golangci-lint
+
+golangci:
+  linters:
+    settings:
+      depguard:
+        rules:
+          main:
+            allow:
+              - golang.org/x/crypto/blake2b
+      wrapcheck:
+        ignore-package-globs:
+          - go.farcloser.world/trust/internal/* # this module's own errors, worded for the caller
