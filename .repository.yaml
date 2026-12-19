@@ -1,0 +1,13 @@
+description: "Publisher signature verification for Go: whether the publisher a program pins signed what it fetched, with minisign, OpenPGP, CMS or a sigstore bundle, and files read from a pinned TUF repository, one package per scheme"
+topics:
+  - cms
+  - code-signing
+  - go
+  - go-library
+  - golang
+  - minisign
+  - openpgp
+  - signature-verification
+  - sigstore
+  - supply-chain-security
+  - tuf
