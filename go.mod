@@ -3,7 +3,7 @@ module go.farcloser.world/trust
 go 1.27.0
 
 require (
-	github.com/sigstore/sigstore v1.11.3
+	github.com/sigstore/sigstore v1.11.4
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.farcloser.world/filesystem v0.0.0-20261219193402-ff475135b825
 	go.farcloser.world/xos v1.0.0-rc.1.0.20261219170438-0560fdd486de
@@ -11,6 +11,7 @@ require (
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
