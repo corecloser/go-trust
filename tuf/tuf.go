@@ -56,10 +56,6 @@ const (
 	rootsName     = "roots"
 	rootsPattern  = "%d.root.json"
 	timestampName = "timestamp.json"
-
-	// lockWait is how long a call sleeps between two tries at a directory
-	// another call holds.
-	lockWait = 20 * time.Millisecond
 )
 
 // Repository is what a program pins: a TUF repository, by its root of trust
@@ -254,16 +250,5 @@ func lock(ctx context.Context, dir string) (*flock.Lock, error) {
 		return nil, err //nolint:wrapcheck // worded by Target
 	}
 
-	for {
-		held, err := flock.TryExclusive(path)
-		if !errors.Is(err, flock.ErrLockWouldBlock) {
-			return held, err //nolint:wrapcheck // worded by Target
-		}
-
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err() //nolint:wrapcheck // the context's own, for the caller to tell
-		case <-time.After(lockWait):
-		}
-	}
+	return flock.Exclusive(ctx, path) //nolint:wrapcheck // worded by Target
 }
