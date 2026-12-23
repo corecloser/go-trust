@@ -1,0 +1,4 @@
+# The suite's cases are kept byte for byte as their project publishes them,
+# trailing whitespace included, which the commit lint's whitespace check
+# refuses otherwise.
+bundle-verify/** -whitespace
