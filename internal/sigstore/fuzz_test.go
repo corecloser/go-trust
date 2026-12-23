@@ -2,6 +2,9 @@ package sigstore_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"testing"
 
 	"go.farcloser.world/trust/internal/sigstore"
@@ -84,6 +87,36 @@ func FuzzReadRoot(f *testing.F) {
 		for _, log := range append(read.Logs, read.CertificateLogs...) {
 			if len(log.ID) == 0 || log.Key == nil || log.Valid.Start.IsZero() {
 				t.Errorf("a log read as %+v", log)
+			}
+		}
+	})
+}
+
+// FuzzLogged: whatever a certificate carries where its log timestamps go, it
+// is refused or no log is counted: none signed for a certificate made on the
+// spot.
+func FuzzLogged(f *testing.F) {
+	f.Add([]byte{0x04, 0x02, 0x00, 0x00})
+	f.Add(append([]byte{0x04, 0x33, 0x00, 0x31, 0x00, 0x2f}, make([]byte, 47)...))
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, carried []byte) {
+		top := authority(t, nil, "a root", born().AddDate(10, 0, 0))
+		log := witnessed(t, keyed(t))
+
+		template := signing()
+		template.ExtraExtensions = []pkix.Extension{said(carried)}
+
+		// A timestamp of nothing but zeroes names the log of that name.
+		for _, id := range [][]byte{log.log.ID, make([]byte, sha256.Size)} {
+			log.log.ID = id
+
+			logs, err := sigstore.Logged(sigstore.Root{
+				Certifiers:      []sigstore.Certifier{{Chain: []*x509.Certificate{top.certificate}}},
+				CertificateLogs: []sigstore.Log{log.log},
+			}, issue(t, top, template, keyed(t)))
+			if err == nil && logs != 0 {
+				t.Fatalf("%d logs are counted for what none signed", logs)
 			}
 		}
 	})

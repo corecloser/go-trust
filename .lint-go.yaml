@@ -88,6 +88,7 @@ golangci:
               - go.farcloser.world/integrity/digest
               - go.farcloser.world/xos
               - golang.org/x/crypto/blake2b
+              - golang.org/x/crypto/cryptobyte
       wrapcheck:
         ignore-package-globs:
           - go.farcloser.world/trust/internal/* # this module's own errors, worded for the caller
