@@ -2,7 +2,10 @@ module go.farcloser.world/trust/internal/conformance
 
 go 1.27.3
 
-require go.farcloser.world/integrity v1.0.0-rc.1
+require (
+	github.com/sigstore/sigstore-go v1.4.2
+	go.farcloser.world/integrity v1.0.0-rc.1
+)
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
@@ -48,7 +51,6 @@ require (
 	github.com/sigstore/rekor v1.6.6 // indirect
 	github.com/sigstore/rekor-tiles/v2 v2.4.11 // indirect
 	github.com/sigstore/sigstore v1.11.4 // indirect
-	github.com/sigstore/sigstore-go v1.4.2 // indirect
 	github.com/sigstore/timestamp-authority/v2 v2.2.2 // indirect
 	github.com/theupdateframework/go-tuf/v2 v2.6.0 // indirect
 	github.com/transparency-dev/formats v0.1.1 // indirect
