@@ -280,8 +280,8 @@ go.farcloser.world/filesystem v0.0.0-20261223080325-26492b042f76 h1:4HKeppZxtYLA
 go.farcloser.world/filesystem v0.0.0-20261223080325-26492b042f76/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
 go.farcloser.world/integrity v0.0.0-20261221013456-0a39156ab8e9 h1:K9XoT9YQyCVlVmuUIn5QHKE+XQWyfqSBDwj32De7UuA=
 go.farcloser.world/integrity v0.0.0-20261221013456-0a39156ab8e9/go.mod h1:uI0z0XgMsTEl9lbUcPwwaLPPWNFXcwIdEkFvgYM9gZc=
-go.farcloser.world/xos v1.0.0-rc.1.0.20261219170438-0560fdd486de h1:Y+xUJuugnf11W/uSuDzhzwJpyIHBDyrDo30D+X5rV2Q=
-go.farcloser.world/xos v1.0.0-rc.1.0.20261219170438-0560fdd486de/go.mod h1:CH9tTFShDzeq7K91bYqsfW48+ntwInBbFcEJuBPWyBI=
+go.farcloser.world/xos v1.0.0-rc.2 h1:T7Aa15RDY/Xvq/EtShlsNXtr/8AuDCV4WvRSBJVvyMM=
+go.farcloser.world/xos v1.0.0-rc.2/go.mod h1:CH9tTFShDzeq7K91bYqsfW48+ntwInBbFcEJuBPWyBI=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 h1:Tq+E65HaNbZTeqcLw6QUhsV+/EIWdkfUH2CQzcrlE5M=
