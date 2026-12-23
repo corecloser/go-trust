@@ -1,6 +1,7 @@
 package sigstore
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strings"
@@ -171,4 +172,67 @@ type wireBundle struct {
 	VerificationMaterial *wireMaterial `json:"verificationMaterial"`
 	MessageSignature     *wireMessage  `json:"messageSignature"`
 	DSSEEnvelope         *wireEnvelope `json:"dsseEnvelope"`
+}
+
+// A log entry's body: the kind it is of, and what that kind says.
+type wireBody struct {
+	APIVersion string         `json:"apiVersion"`
+	Kind       string         `json:"kind"`
+	Spec       jsontext.Value `json:"spec"`
+}
+
+type wireHash struct {
+	Algorithm string `json:"algorithm"`
+	Value     string `json:"value"`
+}
+
+type wireRekordData struct {
+	Hash wireHash `json:"hash"`
+}
+
+type wireRekordKey struct {
+	Content []byte `json:"content"`
+}
+
+type wireRekordSignature struct {
+	Content   []byte        `json:"content"`
+	PublicKey wireRekordKey `json:"publicKey"`
+}
+
+type wireRekord struct {
+	Data      wireRekordData      `json:"data"`
+	Signature wireRekordSignature `json:"signature"`
+}
+
+type wireDSSESignature struct {
+	Signature string `json:"signature"`
+	Verifier  []byte `json:"verifier"`
+}
+
+type wireDSSE struct {
+	EnvelopeHash wireHash            `json:"envelopeHash"`
+	PayloadHash  wireHash            `json:"payloadHash"`
+	Signatures   []wireDSSESignature `json:"signatures"`
+}
+
+type wireIntotoSignature struct {
+	KeyID     string `json:"keyid"`
+	PublicKey []byte `json:"publicKey"`
+	Sig       []byte `json:"sig"`
+}
+
+type wireIntotoEnvelope struct {
+	Payload     []byte                `json:"payload"`
+	PayloadType string                `json:"payloadType"`
+	Signatures  []wireIntotoSignature `json:"signatures"`
+}
+
+type wireIntotoContent struct {
+	Envelope    wireIntotoEnvelope `json:"envelope"`
+	Hash        wireHash           `json:"hash"`
+	PayloadHash wireHash           `json:"payloadHash"`
+}
+
+type wireIntoto struct {
+	Content wireIntotoContent `json:"content"`
 }

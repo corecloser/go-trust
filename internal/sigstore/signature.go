@@ -37,6 +37,16 @@ var (
 	errNotSubject   = errors.New("its statement is not about the content")
 )
 
+// The hashes content is named by, each by the name a statement and an entry
+// of the first Rekor have for it.
+func digestNames() map[crypto.Hash]string {
+	return map[crypto.Hash]string{
+		crypto.SHA256: "sha256",
+		crypto.SHA384: "sha384",
+		crypto.SHA512: "sha512",
+	}
+}
+
 // Statement is what an envelope signed about the content: the type of a
 // predicate, and the predicate as it was signed, nil when there is none. The
 // zero value is what a signature over the content itself states.
@@ -215,11 +225,7 @@ func readStatement(payload []byte, hash crypto.Hash, digest []byte) (Statement, 
 		return Statement{}, errStatement
 	}
 
-	name := map[crypto.Hash]string{
-		crypto.SHA256: "sha256",
-		crypto.SHA384: "sha384",
-		crypto.SHA512: "sha512",
-	}[hash]
+	name := digestNames()[hash]
 
 	about, err := listed(wire.Subject, name, digest)
 	if err != nil {

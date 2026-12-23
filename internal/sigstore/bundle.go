@@ -50,6 +50,16 @@ var (
 	errNoTimestamp = errors.New("a timestamp is empty")
 )
 
+// The hashes a signature is over, each by the name the sigstore protocol
+// buffers have for it.
+func hashesByName() map[string]crypto.Hash {
+	return map[string]crypto.Hash{
+		"SHA2_256": crypto.SHA256,
+		"SHA2_384": crypto.SHA384,
+		"SHA2_512": crypto.SHA512,
+	}
+}
+
 // Message is a signature over a digest of the content.
 type Message struct {
 	// Hash is SHA-256, SHA-384 or SHA-512, and Digest is of its length.
@@ -332,11 +342,7 @@ func readMessage(wire *wireMessage) (*Message, error) {
 		return nil, errMessage
 	}
 
-	hash, known := map[string]crypto.Hash{
-		"SHA2_256": crypto.SHA256,
-		"SHA2_384": crypto.SHA384,
-		"SHA2_512": crypto.SHA512,
-	}[wire.MessageDigest.Algorithm]
+	hash, known := hashesByName()[wire.MessageDigest.Algorithm]
 	if !known || len(wire.MessageDigest.Digest) != hash.Size() {
 		return nil, fmt.Errorf("%w: %q", errMessage, wire.MessageDigest.Algorithm)
 	}
