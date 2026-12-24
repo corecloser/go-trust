@@ -278,6 +278,33 @@ func TestATimestampIsHeldToNoClock(t *testing.T) {
 	}
 }
 
+// An authority's certificate is for timestamping alone, critically, with a key
+// for signatures, and issues no certificate: one that is anything else dates
+// nothing, listed as it may be.
+func TestAnAuthoritysCertificateIsForTimestampingAlone(t *testing.T) {
+	t.Parallel()
+
+	for name, opts := range map[string]cmstest.Options{
+		"issues certificates": {
+			Timestamping: true, Issues: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		},
+		"is for timestamping, not critically":  {Timestamping: true, NotCritical: true},
+		"has a key that is not for signatures": {Timestamping: true, KeyUsage: x509.KeyUsageKeyEncipherment},
+	} {
+		by, err := cmstest.NewChain(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		trusted := sigstore.Root{Timestampers: []sigstore.Certifier{listed("first", by)}}
+		bundle := message(dateable(), response(t, by, dateable(), cmstest.StampOptions{}))
+
+		if count, times, err := sigstore.Dated(trusted, bundle); err != nil || count != 0 {
+			t.Errorf("an authority whose certificate %s: %d authorities at %v, %v: want none", name, count, times, err)
+		}
+	}
+}
+
 func TestABundleThatIsNotWholeIsDatedByNone(t *testing.T) {
 	t.Parallel()
 

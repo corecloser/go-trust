@@ -30,6 +30,14 @@ func stamped(
 	})
 }
 
+// issues are the options of an authority whose certificate is for timestamping
+// alone, critically, and may issue others: its key is for both.
+func issues() cmstest.Options {
+	return cmstest.Options{
+		Timestamping: true, Issues: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+	}
+}
+
 // expired is a signer whose certificate was valid from an hour ago to a minute
 // ago.
 func expired(t *testing.T) *cmstest.Chain {
@@ -114,6 +122,7 @@ func TestADatedSignatureIsRefused(t *testing.T) {
 	lax := chain(t, cmstest.Options{Timestamping: true, NotCritical: true})
 	busy := chain(t, cmstest.Options{Timestamping: true, Besides: []asn1.ObjectIdentifier{{1, 3, 6, 1, 5, 5, 7, 3, 3}}})
 	odd := chain(t, cmstest.Options{Timestamping: true, Besides: []asn1.ObjectIdentifier{{1, 3, 6, 1, 4, 1, 99999, 2}}})
+	issuing := chain(t, issues())
 
 	for name, test := range map[string]struct {
 		signature []byte
@@ -160,6 +169,10 @@ func TestADatedSignatureIsRefused(t *testing.T) {
 		"a timestamp by a certificate for timestamping and a usage unknown": {
 			signature: stamped(t, signer, odd, cmstest.StampOptions{}),
 			trusted:   cms.Authority{Fingerprint: cms.Fingerprint(odd.Root)}, want: cms.ErrChain,
+		},
+		"a timestamp by a certificate that issues others": {
+			signature: stamped(t, signer, issuing, cmstest.StampOptions{}),
+			trusted:   cms.Authority{Fingerprint: cms.Fingerprint(issuing.Root)}, want: cms.ErrChain,
 		},
 		"a timestamp that names another certificate": {
 			signature: stamped(t, signer, authority, cmstest.StampOptions{AnotherCertificate: true}),
@@ -351,6 +364,7 @@ func TestATimestampResponseIsRefused(t *testing.T) {
 
 	authority, stranger := chain(t, cmstest.Options{Timestamping: true}), chain(t, cmstest.Options{Timestamping: true})
 	pinned := cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)}
+	issuing := chain(t, issues())
 	granted := answer(t, authority, content, cmstest.StampOptions{})
 
 	token, err := authority.Stamp(content, cmstest.StampOptions{At: time.Now().Add(-30 * time.Minute)})
@@ -379,6 +393,11 @@ func TestATimestampResponseIsRefused(t *testing.T) {
 			answer(t, authority, content, cmstest.StampOptions{SHA1Digest: true}), content, pinned, cms.ErrShape,
 		},
 		"a stranger's": {answer(t, stranger, content, cmstest.StampOptions{}), content, pinned, cms.ErrChain},
+		"one by a certificate that issues others": {
+			answer(t, issuing, content, cmstest.StampOptions{}), content,
+			cms.Authority{Fingerprint: cms.Fingerprint(issuing.Root)},
+			cms.ErrChain,
+		},
 		"one that carries no certificate, none given": {
 			answer(t, authority, content, cmstest.StampOptions{Bare: true}), content, pinned, cms.ErrChain,
 		},

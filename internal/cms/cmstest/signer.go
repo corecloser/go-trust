@@ -58,6 +58,8 @@ type Options struct {
 	Timestamping bool
 	// NotCritical leaves an authority's usage not critical.
 	NotCritical bool
+	// Issues makes the leaf a certificate that may issue others.
+	Issues bool
 	// Besides are the usages an authority's leaf has besides timestamping.
 	Besides []asn1.ObjectIdentifier
 	// KeyUsage is what the leaf says its key is for, when not signatures.
@@ -237,6 +239,10 @@ func leafOf(opts Options, now time.Time) (*x509.Certificate, error) {
 
 	if opts.KeyUsage != 0 || opts.NoKeyUsage || opts.EmptyKeyUsage {
 		leafTemplate.KeyUsage = opts.KeyUsage
+	}
+
+	if opts.Issues {
+		leafTemplate.IsCA, leafTemplate.BasicConstraintsValid = true, true
 	}
 
 	if !opts.NoCodeSigning {

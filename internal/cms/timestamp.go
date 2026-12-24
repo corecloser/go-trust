@@ -230,7 +230,7 @@ func (d dating) signed(info signerInfo, stated []byte, certs []*x509.Certificate
 
 	if !timestamping(signer) {
 		return Verified{}, fmt.Errorf(
-			"%w: the timestamp's signer's certificate is not for timestamping alone, critically",
+			"%w: the timestamp's signer's certificate is one that issues, or not for timestamping alone, critically",
 			ErrChain,
 		)
 	}
@@ -244,14 +244,14 @@ func (d dating) signed(info signerInfo, stated []byte, certs []*x509.Certificate
 }
 
 // timestamping tells whether a certificate is an authority's: for timestamping
-// and nothing else, and critically so (RFC 3161, 2.3). "Any" is not that, nor
-// is timestamping among other usages.
+// and nothing else, critically so, and not one that issues certificates
+// (RFC 3161, 2.3). "Any" is not that, nor is timestamping among other usages.
 func timestamping(cert *x509.Certificate) bool {
 	critical := slices.ContainsFunc(cert.Extensions, func(extension pkix.Extension) bool {
 		return extension.Critical && extension.Id.Equal(oidExtKeyUsage)
 	})
 
-	return critical && len(cert.UnknownExtKeyUsage) == 0 &&
+	return !cert.IsCA && critical && len(cert.UnknownExtKeyUsage) == 0 &&
 		slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageTimeStamping})
 }
 

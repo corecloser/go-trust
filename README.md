@@ -86,7 +86,8 @@ A certificate lasts a year or three, and what it signed is used for longer.
 A pin that names a timestamp authority too, `TimestampRoot`, holds the
 certificate to the time that authority says the signature was made, and
 refuses a signature it did not date. The certificate that dates is one for
-timestamping and nothing else, marked critical, as RFC 3161 has it.
+timestamping and nothing else, marked critical, as RFC 3161 has it, and one
+that issues no certificate.
 
 A CMS signature carries its certificates, so the keys it is checked with are
 its sender's to choose, and what it may hold is bounded for that: four
