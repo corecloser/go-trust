@@ -175,7 +175,19 @@ func logged(
 ) *x509.Certificate {
 	t.Helper()
 
-	key := keyed(t)
+	return loggedFor(t, by, template, keyed(t), stamps)
+}
+
+// loggedFor is logged, for a key that is given.
+func loggedFor(
+	t *testing.T,
+	by *issuer,
+	template *x509.Certificate,
+	key *ecdsa.PrivateKey,
+	stamps func(body []byte) []timestamp,
+) *x509.Certificate {
+	t.Helper()
+
 	template.SerialNumber = big.NewInt(time.Now().UnixNano())
 
 	// issued is the certificate as the template has it now.
