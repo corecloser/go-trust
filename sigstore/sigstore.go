@@ -175,7 +175,8 @@ type Statement struct {
 //
 // The digest is of the algorithm the signature was made over: the right
 // content named by another is refused. A message signed with an Ed25519 key
-// is verified over the content, which a digest is not, and is refused.
+// is signed as Ed25519ph does, over a SHA-512 of the content: a plain
+// signature, of the digest or of the content, is refused.
 //
 // Nothing is read but the arguments: no clock, and no network.
 //
