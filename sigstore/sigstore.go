@@ -24,16 +24,14 @@
 package sigstore
 
 import (
-	"encoding/json"
+	"crypto"
 	"errors"
 	"fmt"
 
-	"github.com/sigstore/sigstore-go/pkg/bundle"
-	"github.com/sigstore/sigstore-go/pkg/root"
-	"github.com/sigstore/sigstore-go/pkg/verify"
 	"go.farcloser.world/integrity/digest"
 
 	"go.farcloser.world/trust/internal/refusal"
+	inner "go.farcloser.world/trust/internal/sigstore"
 )
 
 var (
@@ -71,7 +69,9 @@ type Proof struct {
 // proof a signature under it must come with. The zero value is no authority,
 // and vouches for nobody.
 type Authority struct {
-	verifier *verify.Verifier
+	// root is nil in the zero value, which is no authority.
+	root  *inner.Root
+	needs Proof
 }
 
 // ParseAuthority reads a pin: the trusted root of a sigstore, as its
@@ -79,44 +79,21 @@ type Authority struct {
 // no trusted root, one with no certificate authority, and a proof that dates
 // nothing. It reads nothing else, so a pin is checked where it is written.
 func ParseAuthority(trustedRoot []byte, needs Proof) (Authority, error) {
-	material, err := root.NewTrustedRootFromJSON(trustedRoot)
+	root, err := inner.ReadRoot(trustedRoot)
 	if err != nil {
 		return Authority{}, fmt.Errorf("sigstore: the trusted root pinned is none: %w", err)
 	}
 
-	if len(material.FulcioCertificateAuthorities()) == 0 {
+	if len(root.Certifiers) == 0 {
 		return Authority{}, errNoCertifier
 	}
 
-	var options []verify.VerifierOption
-
-	for _, option := range []struct {
-		threshold int
-		with      func(int) verify.VerifierOption
-	}{
-		{needs.CertificateLogs, verify.WithSignedCertificateTimestamps},
-		{needs.Logs, verify.WithTransparencyLog},
-		{needs.Timestamps, verify.WithSignedTimestamps},
-		{needs.Times, verify.WithObserverTimestamps},
-	} {
-		switch {
-		case option.threshold < 0:
-			return Authority{}, fmt.Errorf("%w: %+v", errProof, needs)
-		case option.threshold > 0:
-			options = append(options, option.with(option.threshold))
-		}
-	}
-
-	if needs.Timestamps == 0 && needs.Times == 0 {
+	if min(needs.CertificateLogs, needs.Logs, needs.Timestamps, needs.Times) < 0 ||
+		needs.Timestamps == 0 && needs.Times == 0 {
 		return Authority{}, fmt.Errorf("%w: %+v", errProof, needs)
 	}
 
-	verifier, err := verify.NewVerifier(material, options...)
-	if err != nil {
-		return Authority{}, fmt.Errorf("sigstore: %w", err)
-	}
-
-	return Authority{verifier: verifier}, nil
+	return Authority{root: &root, needs: needs}, nil
 }
 
 // Signer is what the certificate of a signature that holds says of who
@@ -183,7 +160,7 @@ type Statement struct {
 // [trust.ErrRefused]: https://pkg.go.dev/go.farcloser.world/trust#ErrRefused
 func (a Authority) Signed(content digest.Digest, signature []byte, publisher func(Signer) error) (Statement, error) {
 	switch {
-	case a.verifier == nil:
+	case a.root == nil:
 		return Statement{}, refusal.Of(errNoAuthority)
 	// With nobody to hold the signer to, any signer would do.
 	case publisher == nil:
@@ -192,73 +169,32 @@ func (a Authority) Signed(content digest.Digest, signature []byte, publisher fun
 		return Statement{}, errNoContent
 	}
 
-	if named := content.Algorithm(); named != digest.SHA256 && named != digest.SHA384 && named != digest.SHA512 {
-		return Statement{}, fmt.Errorf("%w, and this is its %s", errAlgorithm, named)
+	hash, signs := map[digest.Algorithm]crypto.Hash{
+		digest.SHA256: crypto.SHA256,
+		digest.SHA384: crypto.SHA384,
+		digest.SHA512: crypto.SHA512,
+	}[content.Algorithm()]
+	if !signs {
+		return Statement{}, fmt.Errorf("%w, and this is its %s", errAlgorithm, content.Algorithm())
 	}
 
-	var read bundle.Bundle
+	bundle, err := inner.ReadBundle(signature)
 
-	if err := read.UnmarshalJSON(signature); err != nil {
+	switch {
+	case errors.Is(err, inner.ErrKeyed):
+		return Statement{}, refusal.Of(errKey)
+	case err != nil:
 		return Statement{}, refusal.Of(fmt.Errorf("sigstore: not a bundle: %w", err))
 	}
 
-	// The identity is the caller's to judge, claim by claim: the policy
-	// here holds the bundle to the content alone.
-	result, err := a.verifier.Verify(&read, verify.NewPolicy(
-		verify.WithArtifactDigest(string(content.Algorithm()), content.Bytes()),
-		verify.WithoutIdentitiesUnsafe(),
-	))
+	signer, stated, err := inner.Believed(*a.root, inner.Witnesses(a.needs), bundle, hash, content.Bytes())
 	if err != nil {
 		return Statement{}, refusal.Of(fmt.Errorf("sigstore: %w", err))
 	}
 
-	if result.Signature == nil || result.Signature.Certificate == nil {
-		return Statement{}, refusal.Of(errKey)
-	}
-
-	holder := result.Signature.Certificate
-
-	err = publisher(Signer{
-		Issuer:                              holder.Issuer,
-		Subject:                             holder.SubjectAlternativeName,
-		BuildSignerURI:                      holder.BuildSignerURI,
-		BuildSignerDigest:                   holder.BuildSignerDigest,
-		RunnerEnvironment:                   holder.RunnerEnvironment,
-		SourceRepositoryURI:                 holder.SourceRepositoryURI,
-		SourceRepositoryDigest:              holder.SourceRepositoryDigest,
-		SourceRepositoryRef:                 holder.SourceRepositoryRef,
-		SourceRepositoryIdentifier:          holder.SourceRepositoryIdentifier,
-		SourceRepositoryOwnerURI:            holder.SourceRepositoryOwnerURI,
-		SourceRepositoryOwnerIdentifier:     holder.SourceRepositoryOwnerIdentifier,
-		BuildConfigURI:                      holder.BuildConfigURI,
-		BuildConfigDigest:                   holder.BuildConfigDigest,
-		BuildTrigger:                        holder.BuildTrigger,
-		RunInvocationURI:                    holder.RunInvocationURI,
-		SourceRepositoryVisibilityAtSigning: holder.SourceRepositoryVisibilityAtSigning,
-	})
-	if err != nil {
+	if err = publisher(Signer(signer)); err != nil {
 		return Statement{}, refusal.Of(fmt.Errorf("%w: %w", errNotPublisher, err))
 	}
 
-	if result.Statement == nil {
-		return Statement{}, nil
-	}
-
-	// The statement the verification read holds every number as a float64,
-	// and encoding it anew would not always give the predicate signed back.
-	// Its members are read from the payload by their exact names: the
-	// verification refused a payload with a member twice, or one more.
-	var signed map[string]json.RawMessage
-
-	if err = json.Unmarshal(read.GetDsseEnvelope().GetPayload(), &signed); err != nil {
-		return Statement{}, refusal.Of(fmt.Errorf("sigstore: the statement signed: %w", err))
-	}
-
-	stated := Statement{Type: result.Statement.GetPredicateType()}
-
-	if predicate := signed["predicate"]; string(predicate) != "null" {
-		stated.Predicate = predicate
-	}
-
-	return stated, nil
+	return Statement(stated), nil
 }

@@ -185,6 +185,19 @@ of the algorithm the signature was made over.
 Verification reads its arguments and nothing else: no network, and no clock, the
 certificate being held to the times the proof dates the signature at.
 
+What is read of a sigstore, anything else being refused:
+
+- a bundle of version 0.1, 0.2 or 0.3 signed with a certificate, as the JSON the sigstore
+  projects write; one signed with a key names nobody;
+- a signature by a key on P-256, P-384 or P-521, an RSA key of 2048, 3072 or 4096 bits, or
+  an Ed25519 key, over the content's digest or over an in-toto statement in a DSSE envelope;
+- a certificate for one name, a URI or an email address, whose path to an authority is
+  built from the trusted root's certificates alone;
+- log entries of the first Rekor (`hashedrekord`, `dsse`, `intoto`) and of the second
+  (`hashedrekord`), under a log's key on P-256 or P-384, an Ed25519 key, or an RSA key of
+  2048, 3072 or 4096 bits;
+- RFC 3161 timestamps signed by a certificate kept for that, which issues no other.
+
 ## Developing
 
 Every workflow runs through `just`: `just lint`, `just test`, `just fix`;
