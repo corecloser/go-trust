@@ -1,0 +1,11 @@
+# This module's carve-outs from the Go lint baseline: see the root's
+# .lint-go.yaml for the shape.
+
+licenses:
+  ignore:
+    # Apache-2.0, read at the versions go.mod requires: each ships a LICENSE
+    # that is the license's short notice and not its text, which go-licenses
+    # does not classify. sigstore-go brings them in.
+    - github.com/cyberphone/json-canonicalization
+    - github.com/in-toto/attestation
+    - github.com/in-toto/in-toto-golang
