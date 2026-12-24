@@ -136,7 +136,7 @@ func ReadBundle(bundle []byte) (Bundle, error) {
 		return Bundle{}, errSigner
 	}
 
-	if read.Certificate, err = readSigner(wire.MediaType, material); err != nil {
+	if read.Certificate, err = readCertificate(wire.MediaType, material); err != nil {
 		return Bundle{}, err
 	}
 
@@ -164,9 +164,9 @@ func ReadBundle(bundle []byte) (Bundle, error) {
 	return read, nil
 }
 
-// readSigner reads the certificate a bundle comes with: alone, or the first
+// readCertificate reads the certificate a bundle comes with: alone, or the first
 // of a chain, whose others are the trusted root's to give.
-func readSigner(mediaType string, wire *wireMaterial) (*x509.Certificate, error) {
+func readCertificate(mediaType string, wire *wireMaterial) (*x509.Certificate, error) {
 	var (
 		given int
 		raw   []byte
