@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
@@ -255,7 +256,17 @@ func (e *Entry) promised(log Log) bool {
 		`,"logID":"` + hex.EncodeToString(e.LogID) +
 		`","logIndex":` + strconv.FormatInt(e.Index, 10) + `}`
 
-	return log.Valid.Holds(time.Unix(e.Time, 0)) && signedMessage(log.Key, []byte(signed), e.Promise) == nil
+	if !log.Valid.Holds(time.Unix(e.Time, 0)) {
+		return false
+	}
+
+	// A promise is all an ML-DSA key is verified for: signedMessage, which
+	// checkpoints are held with too, knows none.
+	if held, lattice := log.Key.(*mldsa.PublicKey); lattice {
+		return mldsa.Verify(held, []byte(signed), e.Promise, nil) == nil
+	}
+
+	return signedMessage(log.Key, []byte(signed), e.Promise) == nil
 }
 
 // readBody reads what kind an entry is of, and what one of the first Rekor

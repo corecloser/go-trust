@@ -1,14 +1,17 @@
 package sigstore_test
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,45 +179,101 @@ func TestATrustedRootThatSaysLessIsRead(t *testing.T) {
 	}
 }
 
-// A log's key is read in each kind there is one of: on P-384, and an RSA key
-// in the encoding of PKCS #1, beside those the public sigstore has.
+// A log's key is read in each kind there is one of, for a log of signatures
+// and for one of certificates: on each curve, an Ed25519 key, an RSA key in
+// the encoding of PKCS #1 and in that of X.509 under the name of its size,
+// and an ML-DSA-44 key.
 func TestALogsKeyIsReadInEachKind(t *testing.T) {
 	t.Parallel()
 
-	curved, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	pkix := func(key crypto.PublicKey) []byte {
+		written, err := x509.MarshalPKIXPublicKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return written
+	}
+
+	curved := func(curve elliptic.Curve) crypto.PublicKey {
+		made, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return &made.PublicKey
+	}
+
+	edwards, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	pkix, err := x509.MarshalPKIXPublicKey(&curved.PublicKey)
+	lattice, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	factored, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
+	type kind struct {
+		details string
+		key     crypto.PublicKey
+		raw     []byte
 	}
 
-	read, err := sigstore.ReadRoot(edited(t, fixture(t, "trusted_root.json"), func(root object) {
-		key := in(t, in(t, root, "tlogs", 0), "publicKey")
-		key["keyDetails"] = "PKIX_ECDSA_P384_SHA_384"
-		key["rawBytes"] = pkix
+	kinds := map[string]kind{}
 
-		key = in(t, in(t, root, "ctlogs", 0), "publicKey")
-		key["keyDetails"] = "PKCS1_RSA_PKCS1V5"
-		key["rawBytes"] = x509.MarshalPKCS1PublicKey(&factored.PublicKey)
-	}))
-	if err != nil {
-		t.Fatal(err)
+	for details, key := range map[string]crypto.PublicKey{
+		"PKIX_ECDSA_P256_SHA_256": curved(elliptic.P256()),
+		"PKIX_ECDSA_P384_SHA_384": curved(elliptic.P384()),
+		"PKIX_ECDSA_P521_SHA_512": curved(elliptic.P521()),
+		"PKIX_ED25519":            edwards,
+		"ML_DSA_44":               lattice.Public(),
+	} {
+		kinds[details] = kind{details, key, pkix(key)}
 	}
 
-	if key, held := read.Logs[0].Key.(*ecdsa.PublicKey); !held || !key.Equal(&curved.PublicKey) {
-		t.Errorf("the key on P-384 is read as a %T", read.Logs[0].Key)
+	for bits, details := range map[int]string{
+		2048: "PKIX_RSA_PKCS1V15_2048_SHA256",
+		3072: "PKIX_RSA_PKCS1V15_3072_SHA256",
+		4096: "PKIX_RSA_PKCS1V15_4096_SHA256",
+	} {
+		made, known := sized(t, bits).Public().(*rsa.PublicKey)
+		if !known {
+			t.Fatal("the key made is no RSA key")
+		}
+
+		kinds[details] = kind{details, made, pkix(made)}
+		kinds[fmt.Sprintf("PKCS1_RSA_PKCS1V5 of %d bits", bits)] = kind{
+			"PKCS1_RSA_PKCS1V5", made, x509.MarshalPKCS1PublicKey(made),
+		}
 	}
 
-	if key, held := read.CertificateLogs[0].Key.(*rsa.PublicKey); !held || !key.Equal(&factored.PublicKey) {
-		t.Errorf("the RSA key is read as a %T", read.CertificateLogs[0].Key)
+	for name, each := range kinds {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			read, err := sigstore.ReadRoot(edited(t, fixture(t, "trusted_root.json"), func(root object) {
+				for _, logs := range []string{"tlogs", "ctlogs"} {
+					key := in(t, in(t, root, logs, 0), "publicKey")
+					key["keyDetails"] = each.details
+					key["rawBytes"] = each.raw
+				}
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for of, log := range map[string]sigstore.Log{
+				"signatures": read.Logs[0], "certificates": read.CertificateLogs[0],
+			} {
+				key, compared := log.Key.(interface {
+					Equal(other crypto.PublicKey) bool
+				})
+				if !compared || !key.Equal(each.key) {
+					t.Errorf("the key of the log of %s is read as a %T, and is not the one given", of, log.Key)
+				}
+			}
+		})
 	}
 }
 
@@ -314,14 +373,35 @@ func TestWhatIsNoTrustedRootIsRefused(t *testing.T) {
 		return pkix
 	}
 
-	// An RSA key of some size, as PKCS #1 has it.
-	factored := func(bits int) []byte {
+	// An RSA key of some size, and as PKCS #1 has it.
+	factoredKey := func(bits int) *rsa.PublicKey {
 		made, err := rsa.GenerateKey(rand.Reader, bits)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		return x509.MarshalPKCS1PublicKey(&made.PublicKey)
+		return &made.PublicKey
+	}
+	factored := func(bits int) []byte { return x509.MarshalPKCS1PublicKey(factoredKey(bits)) }
+
+	// A key as X.509 has it.
+	pkix := func(key crypto.PublicKey) []byte {
+		written, err := x509.MarshalPKIXPublicKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return written
+	}
+
+	// An ML-DSA key of some parameters.
+	lattice := func(of mldsa.Parameters) crypto.PublicKey {
+		made, err := mldsa.GenerateKey(of)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return made.Public()
 	}
 
 	keyed := func(raw []byte, details any) []byte {
@@ -385,7 +465,9 @@ func TestWhatIsNoTrustedRootIsRefused(t *testing.T) {
 			in(t, in(t, root, "tlogs", 1), "publicKey")["keyDetails"] = "PKIX_ECDSA_P384_SHA_384"
 		}), "not of the kind"},
 		"a key on a curve said on none": {edit(func(root object) { key(root)["keyDetails"] = "PKIX_ED25519" }), "not of the kind"},
-		"a key of a kind not read":      {edit(func(root object) { key(root)["keyDetails"] = "PKIX_ECDSA_P521_SHA_512" }), "not of the kind"},
+		"a key on P-256 said on P-521":  {edit(func(root object) { key(root)["keyDetails"] = "PKIX_ECDSA_P521_SHA_512" }), "not of the kind"},
+		"a key on P-256 said ML-DSA-44": {edit(func(root object) { key(root)["keyDetails"] = "ML_DSA_44" }), "not of the kind"},
+		"a key of a kind not read":      {edit(func(root object) { key(root)["keyDetails"] = "PKIX_RSA_PSS_2048_SHA256" }), "not of the kind"},
 		"a key of no kind":              {edit(func(root object) { delete(key(root), "keyDetails") }), "not of the kind"},
 		"a key in another encoding":     {edit(func(root object) { key(root)["keyDetails"] = "PKCS1_RSA_PKCS1V5" }), "PKCS1_RSA_PKCS1V5"},
 		"a key's kind as its number":    {edit(func(root object) { key(root)["keyDetails"] = 5 }), "not read"},
@@ -397,6 +479,25 @@ func TestWhatIsNoTrustedRootIsRefused(t *testing.T) {
 		"a key on P-224 of an empty kind": {keyed(curved(elliptic.P224()), ""), "not of the kind"},
 		"an RSA key of 1024 bits":         {keyed(factored(1024), "PKCS1_RSA_PKCS1V5"), "2048, 3072 or 4096"},
 		"an RSA key of 2040 bits":         {keyed(factored(2040), "PKCS1_RSA_PKCS1V5"), "2048, 3072 or 4096"},
+
+		"an RSA key of 2040 bits, as X.509 has it": {
+			keyed(pkix(factoredKey(2040)), "PKIX_RSA_PKCS1V15_2048_SHA256"), "2048, 3072 or 4096",
+		},
+		"an RSA key of 2048 bits said of 3072": {
+			keyed(pkix(factoredKey(2048)), "PKIX_RSA_PKCS1V15_3072_SHA256"), "not of the kind",
+		},
+		"an RSA key as X.509 has it, of no kind": {keyed(pkix(factoredKey(2048)), nil), "not of the kind"},
+		"an RSA key as X.509 has it, said as PKCS #1 has it": {
+			keyed(pkix(factoredKey(2048)), "PKCS1_RSA_PKCS1V5"), "PKCS1_RSA_PKCS1V5",
+		},
+		"an RSA key as PKCS #1 has it, said as X.509 has it": {
+			keyed(factored(2048), "PKIX_RSA_PKCS1V15_2048_SHA256"), "PKIX_RSA_PKCS1V15_2048_SHA256",
+		},
+		"a key of ML-DSA-65 said of ML-DSA-44": {keyed(pkix(lattice(mldsa.MLDSA65())), "ML_DSA_44"), "not of the kind"},
+		"a key of ML-DSA-44 of no kind":        {keyed(pkix(lattice(mldsa.MLDSA44())), nil), "not of the kind"},
+		"a key of ML-DSA-44 said on P-256": {
+			keyed(pkix(lattice(mldsa.MLDSA44())), "PKIX_ECDSA_P256_SHA_256"), "not of the kind",
+		},
 
 		"a key good from the first instant": {edit(func(root object) { start(root, "0001-01-01T00:00:00Z") }), "no time"},
 		"a time before year 1":              {edit(func(root object) { start(root, "0000-06-01T00:00:00Z") }), "not read"},

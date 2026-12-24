@@ -194,8 +194,9 @@ What is read of a sigstore, anything else being refused:
 - a certificate for one name, a URI or an email address, whose path to an authority is
   built from the trusted root's certificates alone;
 - log entries of the first Rekor (`hashedrekord`, `dsse`, `intoto`) and of the second
-  (`hashedrekord`), under a log's key on P-256 or P-384, an Ed25519 key, or an RSA key of
-  2048, 3072 or 4096 bits;
+  (`hashedrekord`), under a log's key on P-256, P-384 or P-521, an Ed25519 key, or an RSA
+  key of 2048, 3072 or 4096 bits; under a log's ML-DSA-44 key, a promise of the first Rekor
+  and no proof;
 - RFC 3161 timestamps signed by a certificate kept for that, which issues no other.
 
 ## Developing
