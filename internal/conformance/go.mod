@@ -2,10 +2,7 @@ module go.farcloser.world/trust/internal/conformance
 
 go 1.27.3
 
-require (
-	go.farcloser.world/integrity v0.0.0-20261224183448-65ba21899671
-	go.farcloser.world/trust v0.0.0-20261224185516-e488c4122860
-)
+require go.farcloser.world/integrity v0.0.0-20261224183448-65ba21899671
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
