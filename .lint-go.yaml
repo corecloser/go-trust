@@ -66,14 +66,6 @@
 #     - ./cmd/gen                    #   built and run from the tree; one command per entry, read by
 #                                    #   limen's workflows rule, nothing for golangci-lint
 
-licenses:
-  ignore:
-    # Apache-2.0, read at the versions go.mod requires: each ships a LICENSE
-    # that is the license's short notice and not its text, which go-licenses
-    # does not classify. sigstore-go brings them in.
-    - github.com/cyberphone/json-canonicalization
-    - github.com/in-toto/attestation
-    - github.com/in-toto/in-toto-golang
 golangci:
   linters:
     settings:
@@ -81,7 +73,6 @@ golangci:
         rules:
           main:
             allow:
-              - github.com/sigstore/sigstore-go/pkg
               - github.com/sigstore/sigstore/pkg/signature # tuftest: what go-tuf signs with
               - github.com/theupdateframework/go-tuf/v2
               - go.farcloser.world/filesystem

@@ -2,7 +2,6 @@ package conformance_test
 
 import (
 	"bytes"
-	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,14 +16,15 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"go.farcloser.world/integrity/digest"
 
-	"go.farcloser.world/trust/internal/sigstore"
+	"go.farcloser.world/trust"
+	"go.farcloser.world/trust/sigstore"
 )
 
 var errNoCertificate = errors.New("sigstore-go names no certificate")
 
-// theirVerifier is sigstore-go's verifier under a trusted root and the
-// witnesses asked for, made as package sigstore makes it.
-func theirVerifier(material *root.TrustedRoot, needs sigstore.Witnesses) (*verify.Verifier, error) {
+// theirVerifier is sigstore-go's verifier under a trusted root and a proof,
+// made as package sigstore made it before it verified for itself.
+func theirVerifier(material *root.TrustedRoot, needs sigstore.Proof) (*verify.Verifier, error) {
 	if len(material.FulcioCertificateAuthorities()) == 0 {
 		return nil, errNoCertificate
 	}
@@ -50,7 +50,7 @@ func theirVerifier(material *root.TrustedRoot, needs sigstore.Witnesses) (*verif
 
 // theirs is what sigstore-go says of a bundle, for the content a digest
 // names: who signed and the type of the predicate signed, as package
-// sigstore gets them from it.
+// sigstore got them from it.
 func theirs(verifier *verify.Verifier, raw []byte, content digest.Digest) (sigstore.Signer, string, error) {
 	var read gobundle.Bundle
 
@@ -98,27 +98,17 @@ func theirs(verifier *verify.Verifier, raw []byte, content digest.Digest) (sigst
 	}, predicate, nil
 }
 
-// ours is what the library says of the same.
-func ours(
-	trusted sigstore.Root,
-	needs sigstore.Witnesses,
-	raw []byte,
-	content digest.Digest,
-) (sigstore.Signer, string, error) {
-	bundle, err := sigstore.ReadBundle(raw)
-	if err != nil {
-		return sigstore.Signer{}, "", err
-	}
+// ours is what package sigstore says of the same.
+func ours(authority sigstore.Authority, raw []byte, content digest.Digest) (sigstore.Signer, string, error) {
+	var signed sigstore.Signer
 
-	hash := map[digest.Algorithm]crypto.Hash{
-		digest.SHA256: crypto.SHA256,
-		digest.SHA384: crypto.SHA384,
-		digest.SHA512: crypto.SHA512,
-	}[content.Algorithm()]
+	stated, err := authority.Signed(content, raw, func(signer sigstore.Signer) error {
+		signed = signer
 
-	signer, stated, err := sigstore.Believed(trusted, needs, bundle, hash, content.Bytes())
+		return nil
+	})
 
-	return signer, stated.Type, err
+	return signed, stated.Type, err
 }
 
 // named is the content a bundle on hand is of, by each digest a signature
@@ -171,17 +161,22 @@ func taking(t *testing.T, raw, other []byte, member string) []byte {
 
 // under tells whether a case's bundle is believed under a proof, its content
 // named by any digest a signature may be over.
-func under(t *testing.T, tried bundle, needs sigstore.Witnesses) bool {
+func under(t *testing.T, tried bundle, needs sigstore.Proof) bool {
 	t.Helper()
 
-	trusted, err := sigstore.ReadRoot(tried.trustedRoot)
+	authority, err := sigstore.ParseAuthority(tried.trustedRoot, needs)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, algorithm := range []digest.Algorithm{digest.SHA256, digest.SHA384, digest.SHA512} {
-		if _, _, err := ours(trusted, needs, tried.signature, algorithm.Of(tried.content)); err == nil {
+		_, _, err := ours(authority, tried.signature, algorithm.Of(tried.content))
+		if err == nil {
 			return true
+		}
+
+		if !errors.Is(err, trust.ErrRefused) {
+			t.Errorf("not believed, and not refused either: %v", err)
 		}
 	}
 
@@ -196,9 +191,9 @@ func TestALogEntryOfAnotherSignatureRefusesTheBundle(t *testing.T) {
 	t.Parallel()
 
 	carrier, donor := load(t, "happy-path-v0.3-ephemeral-ecdsa-p384"), load(t, "happy-path-v0.3")
-	dated, logged := sigstore.Witnesses{Timestamps: 1}, sigstore.Witnesses{Logs: 1, Timestamps: 1}
+	dated, logged := sigstore.Proof{Timestamps: 1}, sigstore.Proof{Logs: 1, Timestamps: 1}
 
-	if !under(t, carrier, logged) || !under(t, donor, sigstore.Witnesses{Logs: 1, Times: 1}) {
+	if !under(t, carrier, logged) || !under(t, donor, sigstore.Proof{Logs: 1, Times: 1}) {
 		t.Fatal("the two bundles are not believed as they are, each with a log")
 	}
 
@@ -273,23 +268,18 @@ func variants(t *testing.T, paths []string, place int) []variant {
 	return all
 }
 
-// compared tells how many times the library and sigstore-go both
+// compared tells how many times package sigstore and sigstore-go both
 // believed, and both refused, the variants of a bundle under a trusted root
 // and each of some proofs, and fails the test where one believes what the
 // other refuses, or they believe it of another signer or predicate.
-func compared(t *testing.T, rawRoot []byte, all []variant, proofs []sigstore.Witnesses) (believed, refused int64) {
+func compared(t *testing.T, rawRoot []byte, all []variant, proofs []sigstore.Proof) (believed, refused int64) {
 	t.Helper()
 
 	material, materialErr := root.NewTrustedRootFromJSON(rawRoot)
 
-	// Package sigstore takes no trusted root without a certificate
-	// authority, whoever verifies for it.
-	trusted, trustedErr := sigstore.ReadRoot(rawRoot)
-	if trustedErr == nil && len(trusted.Certifiers) == 0 {
-		trustedErr = errNoCertificate
-	}
-
 	for _, needs := range proofs {
+		authority, authorityErr := sigstore.ParseAuthority(rawRoot, needs)
+
 		var verifier *verify.Verifier
 
 		verifierErr := materialErr
@@ -303,9 +293,9 @@ func compared(t *testing.T, rawRoot []byte, all []variant, proofs []sigstore.Wit
 				predicate, theirPredicate string
 			)
 
-			err, theirErr := trustedErr, verifierErr
+			err, theirErr := authorityErr, verifierErr
 			if err == nil {
-				signer, predicate, err = ours(trusted, needs, each.raw, each.content)
+				signer, predicate, err = ours(authority, each.raw, each.content)
 			}
 
 			if theirErr == nil {
@@ -315,6 +305,8 @@ func compared(t *testing.T, rawRoot []byte, all []variant, proofs []sigstore.Wit
 			where := fmt.Sprintf("%s by %s, under %+v", each.what, each.content.Algorithm(), needs)
 
 			switch {
+			case authorityErr == nil && err != nil && !errors.Is(err, trust.ErrRefused):
+				t.Errorf("%s: not believed, and not refused either: %v", where, err)
 			case (err == nil) != (theirErr == nil):
 				t.Errorf("%s: %v, and for sigstore-go %v", where, err, theirErr)
 			case err != nil:
@@ -331,7 +323,7 @@ func compared(t *testing.T, rawRoot []byte, all []variant, proofs []sigstore.Wit
 	return believed, refused
 }
 
-// The library says of every bundle on hand what sigstore-go says of it,
+// Package sigstore says of every bundle on hand what sigstore-go says of it,
 // under the trusted root of its case and under every proof that asks for no
 // witness, one or two of each kind: the same ones believed, with the same
 // signer and the same type of predicate, and the others refused. So it does
@@ -354,10 +346,10 @@ func TestABundleIsBelievedAsSigstoreGoBelievesIt(t *testing.T) {
 		most = 1
 	}
 
-	var proofs []sigstore.Witnesses
+	var proofs []sigstore.Proof
 
 	for witnesses := range 81 {
-		needs := sigstore.Witnesses{
+		needs := sigstore.Proof{
 			CertificateLogs: witnesses % 3,
 			Logs:            witnesses / 3 % 3,
 			Timestamps:      witnesses / 9 % 3,
