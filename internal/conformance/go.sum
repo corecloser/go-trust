@@ -276,8 +276,10 @@ github.com/zalando/go-keyring v0.2.6 h1:r7Yc3+H+Ux0+M72zacZoItR3UDxeWfKTcabvkI8u
 github.com/zalando/go-keyring v0.2.6/go.mod h1:2TCrxYrbUNYfNS/Kgy/LSrkSQzZ5UPVH85RwfczwvcI=
 go.farcloser.world/blake3/v2 v2.0.0-rc.6 h1:jAEGcMSq0jhtgEcLbWYptlzm/4yD02tsFKTTVjenXeM=
 go.farcloser.world/blake3/v2 v2.0.0-rc.6/go.mod h1:2vtrGI/Dns7OKvS817kn7ZEwUbHVpnTE0zDNGRyZtKU=
-go.farcloser.world/integrity v0.0.0-20261224180049-361ee9a9542e h1:8z7SQO0ZJHfPEt2gS1Q7ZnyQWD6Yl7ClTY6KEuPWBDk=
-go.farcloser.world/integrity v0.0.0-20261224180049-361ee9a9542e/go.mod h1:hwY1PRCdATliXg5VZcOhWAGMKYuhLF/EReWL4K0FTuE=
+go.farcloser.world/integrity v0.0.0-20261224183448-65ba21899671 h1:5SGc0V2jhWwdmqqlPND4mfD6NVBPxgQweVIJ4wj4/v8=
+go.farcloser.world/integrity v0.0.0-20261224183448-65ba21899671/go.mod h1:hwY1PRCdATliXg5VZcOhWAGMKYuhLF/EReWL4K0FTuE=
+go.farcloser.world/trust v0.0.0-20261224185516-e488c4122860 h1:RU6tkQU6KU6HafQH+DzBXS1xPfzOpYJiYyfwXr5p7Ng=
+go.farcloser.world/trust v0.0.0-20261224185516-e488c4122860/go.mod h1:FGF0uiRg7b4sJqXEZ0DOF2zbDEv2A0KV/RpemlzjuWE=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 h1:Tq+E65HaNbZTeqcLw6QUhsV+/EIWdkfUH2CQzcrlE5M=

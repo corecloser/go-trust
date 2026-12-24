@@ -7,7 +7,7 @@ require (
 	github.com/sigstore/sigstore-go v1.4.2
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.farcloser.world/filesystem v0.1.0
-	go.farcloser.world/integrity v0.0.0-20261224180049-361ee9a9542e
+	go.farcloser.world/integrity v0.0.0-20261224183448-65ba21899671
 	go.farcloser.world/xos v1.0.0-rc.2
 	golang.org/x/crypto v0.62.0
 )
