@@ -2,6 +2,7 @@ package sigstore_test
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -117,6 +118,53 @@ func FuzzLogged(f *testing.F) {
 			}, issue(t, top, template, keyed(t)))
 			if err == nil && logs != 0 {
 				t.Fatalf("%d logs are counted for what none signed", logs)
+			}
+		}
+	})
+}
+
+// FuzzEntered: whatever a bundle gives as a log entry, or as the checkpoint
+// of its proof, in place of what a log made on the spot holds and signed,
+// the bundle is refused or no log is counted: the log holds nothing else.
+func FuzzEntered(f *testing.F) {
+	f.Add(
+		[]byte(`{"apiVersion":"0.0.1","kind":"hashedrekord","spec":{"data":{"hash":{"algorithm":"sha256",`+
+			`"value":"00"}},"signature":{"content":"AAAA","publicKey":{"content":"AAAA"}}}}`),
+		"log.example - 1234\n11\nAAAA\n\n\u2014 log.example AAAAAAAA\n",
+	)
+	f.Add(
+		[]byte(`{"apiVersion":"0.0.2","kind":"hashedrekord","spec":{"hashedRekordV002":{}}}`),
+		"log.example\n11\nAAAA\n\n\u2014 log.example AAAAAAAA\n",
+	)
+	f.Add([]byte(`{"apiVersion":"0.0.1","kind":"dsse","spec":{"signatures":[{}]}}`), "")
+	f.Add([]byte(`{"apiVersion":"0.0.2","kind":"intoto","spec":{"content":{}}}`), "\n\n")
+	f.Add([]byte{}, "")
+
+	f.Fuzz(func(t *testing.T, body []byte, checkpoint string) {
+		message := held(t, "P-256").message(t, crypto.SHA256)
+		log := journalOf(t, "P-256")
+		first := log.first(t, rekord(message), 77, seconds())
+		second := log.second(t, rekordNext(message), 5)
+
+		for name, entry := range map[string]sigstore.Entry{
+			"another entry": but(first, func(entry *sigstore.Entry) { entry.Body = body }),
+			"another entry, promised alone": but(first, func(entry *sigstore.Entry) {
+				entry.Body, entry.Proof = body, nil
+			}),
+			"another entry, proven alone": but(first, func(entry *sigstore.Entry) {
+				entry.Body, entry.Promise = body, nil
+			}),
+			"another checkpoint": but(first, func(entry *sigstore.Entry) {
+				entry.Promise, entry.Proof.Checkpoint = nil, checkpoint
+			}),
+			"another entry of the second Rekor": but(second, func(entry *sigstore.Entry) { entry.Body = body }),
+			"another checkpoint of the second Rekor": but(second, func(entry *sigstore.Entry) {
+				entry.Proof.Checkpoint = checkpoint
+			}),
+		} {
+			logs, times, err := sigstore.Entered(sigstore.Root{Logs: []sigstore.Log{log.log}}, with(message, entry))
+			if err == nil && (logs != 0 || times != nil) {
+				t.Fatalf("%s: %d logs at %v for what the log does not hold", name, logs, times)
 			}
 		}
 	})
