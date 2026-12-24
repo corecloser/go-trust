@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"slices"
 	"testing"
 
+	"go.farcloser.world/trust/internal/cms/cmstest"
 	"go.farcloser.world/trust/internal/sigstore"
 )
 
@@ -165,6 +167,42 @@ func FuzzEntered(f *testing.F) {
 			logs, times, err := sigstore.Entered(sigstore.Root{Logs: []sigstore.Log{log.log}}, with(message, entry))
 			if err == nil && (logs != 0 || times != nil) {
 				t.Fatalf("%s: %d logs at %v for what the log does not hold", name, logs, times)
+			}
+		}
+	})
+}
+
+// FuzzDated: whatever a bundle gives as a timestamp, in place of the
+// response an authority made on the spot, or after it, or as a part of it,
+// no authority is counted: it signed nothing else.
+func FuzzDated(f *testing.F) {
+	f.Add([]byte{0x30, 0x03, 0x02, 0x01, 0x00})
+	f.Add([]byte{0x30, 0x05, 0x30, 0x03, 0x02, 0x01, 0x00})
+	f.Add([]byte{0x30, 0x80, 0x30, 0x03, 0x02, 0x01, 0x00, 0x30, 0x80})
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, carried []byte) {
+		by := timestamper(t)
+		trusted := sigstore.Root{Timestampers: []sigstore.Certifier{listed("first", by)}}
+		genuine := response(t, by, dateable(), cmstest.StampOptions{})
+
+		stamps := map[string][]byte{
+			"another response":         carried,
+			"the start of its own":     genuine[:len(carried)%len(genuine)],
+			"its own, in another's":    append(slices.Clone(carried), genuine...),
+			"its own, with more after": append(slices.Clone(genuine), carried...),
+		}
+
+		if len(carried) == 0 {
+			// With nothing before or after, the response is its own.
+			delete(stamps, "its own, in another's")
+			delete(stamps, "its own, with more after")
+		}
+
+		for name, stamp := range stamps {
+			count, times, err := sigstore.Dated(trusted, message(dateable(), stamp))
+			if err != nil || count != 0 || times != nil {
+				t.Fatalf("%s: %d authorities at %v, %v, for what the authority did not sign", name, count, times, err)
 			}
 		}
 	})

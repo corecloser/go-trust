@@ -112,7 +112,8 @@ type Bundle struct {
 	// Certificate is the signer's.
 	Certificate *x509.Certificate
 	Entries     []Entry
-	// Timestamps are RFC 3161 timestamp tokens, as DER.
+	// Timestamps are the responses of timestamp authorities asked to date
+	// the signature (RFC 3161), each as DER.
 	Timestamps [][]byte
 	Message    *Message
 	Envelope   *Envelope

@@ -50,9 +50,14 @@ func (d dating) of(info signerInfo, now time.Time) (time.Time, error) {
 	var failures []error
 
 	for _, token := range carried {
-		stated, err := d.token(token, info.Signature, now)
+		stated, err := d.token(token, info.Signature)
+		if err == nil && stated.Dated.After(now) {
+			err = fmt.Errorf("%w: the timestamp is of %s, which is yet to come",
+				ErrSignature, stated.Dated.UTC().Format(time.RFC3339))
+		}
+
 		if err == nil {
-			return stated, nil
+			return stated.Dated, nil
 		}
 
 		failures = append(failures, err)
@@ -107,82 +112,146 @@ func tokens(info signerInfo) ([][]byte, error) {
 	return carried, nil
 }
 
+// VerifyTimestamp checks that response, a DER timestamp response (RFC 3161,
+// TimeStampResp), grants a timestamp of data: a token that states the digest
+// of data and a time, signed by a certificate for timestamping that chains, at
+// the time stated, to the root the authority pins. The signer's certificate
+// is one the token carries, or one of the authority's. It returns the signer,
+// the root, and the time stated as Dated. No clock is read: the time stated
+// is held to no present.
+func VerifyTimestamp(response, data []byte, authority Authority) (Verified, error) {
+	pin, err := parseFingerprint(authority.Fingerprint)
+	if err != nil {
+		return Verified{}, err
+	}
+
+	token, err := granted(response)
+	if err != nil {
+		return Verified{}, err
+	}
+
+	return dating{roots: authority.Roots, pin: pin}.token(token, data)
+}
+
+// A timestamp response, and what it says of the request (RFC 3161, 2.4.2).
+type timestampResponse struct {
+	Status timestampStatus
+	Token  asn1.RawValue `asn1:"optional"`
+}
+
+type timestampStatus struct {
+	Status  int
+	Text    []string       `asn1:"optional,utf8"`
+	Failure asn1.BitString `asn1:"optional"`
+}
+
+// granted is the token of a timestamp response that grants one, as asked: a
+// response that grants one with changes did not date what was asked.
+func granted(response []byte) ([]byte, error) {
+	var read timestampResponse
+
+	rest, err := asn1.Unmarshal(response, &read)
+	if err != nil || len(rest) != 0 {
+		return nil, fmt.Errorf("%w: timestamp response: %w", ErrShape, orTrailing(err))
+	}
+
+	if read.Status.Status != 0 {
+		return nil, fmt.Errorf("%w: the response grants none: status %d", ErrTimestamp, read.Status.Status)
+	}
+
+	if len(read.Token.FullBytes) == 0 {
+		return nil, fmt.Errorf("%w: the response carries none", ErrTimestamp)
+	}
+
+	return read.Token.FullBytes, nil
+}
+
 // token verifies one timestamp token, a SignedData that carries what it states,
-// over a signature, and returns the time it states.
-func (d dating) token(token, signature []byte, now time.Time) (time.Time, error) {
+// over a signature, and returns who signed it, and the time it states as
+// Dated.
+func (d dating) token(token, signature []byte) (Verified, error) {
 	signed, certs, err := parse(token, oidTSTInfo)
 	if err != nil {
-		return time.Time{}, err
+		return Verified{}, err
 	}
 
 	stated := signed.EncapContentInfo.Content
 
 	covered, made, err := readStatement(stated)
 	if err != nil {
-		return time.Time{}, err
+		return Verified{}, err
 	}
 
 	hash, err := digestHash(covered.HashAlgorithm.Algorithm)
 	if err != nil {
-		return time.Time{}, err
+		return Verified{}, err
 	}
 
 	digest := hash.New()
 	digest.Write(signature)
 
-	switch {
-	case !bytes.Equal(digest.Sum(nil), covered.HashedMessage):
-		return time.Time{}, fmt.Errorf("%w: the timestamp is of another signature", ErrSignature)
-	case made.After(now):
-		return time.Time{}, fmt.Errorf("%w: the timestamp is of %s, which is yet to come",
-			ErrSignature, made.UTC().Format(time.RFC3339))
+	if !bytes.Equal(digest.Sum(nil), covered.HashedMessage) {
+		return Verified{}, fmt.Errorf("%w: the timestamp is of another signature", ErrSignature)
 	}
 
 	// RFC 3161 §2.4.2: a token bears its authority's signature and no other.
 	if len(signed.SignerInfos) != 1 {
-		return time.Time{}, fmt.Errorf("%w: a timestamp with %d signers", ErrShape, len(signed.SignerInfos))
+		return Verified{}, fmt.Errorf("%w: a timestamp with %d signers", ErrShape, len(signed.SignerInfos))
 	}
 
-	return made, d.signed(signed.SignerInfos[0], stated, certs, made)
+	verified, err := d.signed(signed.SignerInfos[0], stated, certs, made)
+	if err != nil {
+		return Verified{}, err
+	}
+
+	verified.Dated = made
+
+	return verified, nil
 }
 
 // signed verifies one SignerInfo of a timestamp token over what the token
 // states: signed attributes that name the signer's certificate, by a
 // certificate for timestamping that chains to the authority's root at the time
-// stated.
-func (d dating) signed(info signerInfo, stated []byte, certs []*x509.Certificate, made time.Time) error {
+// stated. The certificate is one the token carries or one of the authority's:
+// a token need carry none.
+func (d dating) signed(info signerInfo, stated []byte, certs []*x509.Certificate, made time.Time) (Verified, error) {
 	if len(info.SignedAttrs.Bytes) == 0 {
-		return fmt.Errorf("%w: a timestamp signed without attributes", ErrShape)
+		return Verified{}, fmt.Errorf("%w: a timestamp signed without attributes", ErrShape)
 	}
 
-	signer, attrs, err := signedBy(info, &summed{content: Bytes(stated)}, certs, oidTSTInfo)
+	signer, attrs, err := signedBy(info, &summed{content: Bytes(stated)}, slices.Concat(certs, d.roots), oidTSTInfo)
 	if err != nil {
-		return err
+		return Verified{}, err
 	}
 
 	if err = named(attrs, signer); err != nil {
-		return err
+		return Verified{}, err
 	}
 
 	if !timestamping(signer) {
-		return fmt.Errorf("%w: the timestamp's signer's certificate is not for timestamping alone, critically",
-			ErrChain)
+		return Verified{}, fmt.Errorf(
+			"%w: the timestamp's signer's certificate is one that issues, or not for timestamping alone, critically",
+			ErrChain,
+		)
 	}
 
-	_, err = chainTo(signer, anchored{certs: certs, roots: d.roots, pin: d.pin}, made, x509.ExtKeyUsageTimeStamping)
+	root, err := chainTo(signer, anchored{certs: certs, roots: d.roots, pin: d.pin}, made, x509.ExtKeyUsageTimeStamping)
+	if err != nil {
+		return Verified{}, err
+	}
 
-	return err
+	return Verified{Signer: signer, Root: root}, nil
 }
 
 // timestamping tells whether a certificate is an authority's: for timestamping
-// and nothing else, and critically so (RFC 3161, 2.3). "Any" is not that, nor
-// is timestamping among other usages.
+// and nothing else, critically so, and not one that issues certificates
+// (RFC 3161, 2.3). "Any" is not that, nor is timestamping among other usages.
 func timestamping(cert *x509.Certificate) bool {
 	critical := slices.ContainsFunc(cert.Extensions, func(extension pkix.Extension) bool {
 		return extension.Critical && extension.Id.Equal(oidExtKeyUsage)
 	})
 
-	return critical && len(cert.UnknownExtKeyUsage) == 0 &&
+	return !cert.IsCA && critical && len(cert.UnknownExtKeyUsage) == 0 &&
 		slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageTimeStamping})
 }
 

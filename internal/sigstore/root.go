@@ -52,6 +52,9 @@ type Span struct {
 // Certifier is an authority that certifies: one that issues the certificates
 // signers hold, or one that dates signatures.
 type Certifier struct {
+	// URI is where the authority is served, which is what names it: two
+	// that have the same are one authority, under two certificates.
+	URI string
 	// Chain is its certificates as the trusted root lists them: the one
 	// that signs first, its root last.
 	Chain []*x509.Certificate
@@ -157,7 +160,7 @@ func readCertifiers(wire []wireCertifier) ([]Certifier, error) {
 			return nil, fmt.Errorf("%w: %q", err, each.URI)
 		}
 
-		certifier := Certifier{Valid: valid}
+		certifier := Certifier{URI: each.URI, Valid: valid}
 
 		for _, listed := range each.CertChain.Certificates {
 			certificate, err := x509.ParseCertificate(listed.RawBytes)
