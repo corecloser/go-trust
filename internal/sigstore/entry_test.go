@@ -3,6 +3,7 @@ package sigstore_test
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -360,6 +361,97 @@ func TestTheLogsOfASignatureAreCounted(t *testing.T) {
 				t.Errorf("%d logs at %v, where %d are at %v", logs, times, counted.logs, counted.times)
 			}
 		})
+	}
+}
+
+// An entry counts under a log's key of each kind a log signs with: promised
+// and proven by the first Rekor, either alone, and proven by the second.
+func TestAnEntryIsCountedUnderALogsKeyOfEachKind(t *testing.T) {
+	t.Parallel()
+
+	now := seconds()
+	message := held(t, "P-256").message(t, crypto.SHA256)
+
+	for _, kind := range []string{"P-256", "P-384", "P-521", "RSA", "EdDSA"} {
+		log := journalOf(t, kind)
+		root := sigstore.Root{Logs: []sigstore.Log{log.log}}
+		first := log.first(t, rekord(message), 77, now)
+
+		for name, counted := range map[string]struct {
+			entry sigstore.Entry
+			times []time.Time
+		}{
+			"promised and proven": {first, []time.Time{now}},
+			"promised":            {but(first, func(entry *sigstore.Entry) { entry.Proof = nil }), []time.Time{now}},
+			"proven":              {but(first, func(entry *sigstore.Entry) { entry.Promise = nil }), nil},
+			"in the second Rekor": {log.second(t, rekordNext(message), 9), nil},
+		} {
+			t.Run(kind+", "+name, func(t *testing.T) {
+				t.Parallel()
+
+				logs, times, err := sigstore.Entered(root, with(message, counted.entry))
+				if err != nil || logs != 1 || !slices.EqualFunc(times, counted.times, time.Time.Equal) {
+					t.Errorf("%d logs at %v with %v, where 1 is at %v", logs, times, err, counted.times)
+				}
+			})
+		}
+	}
+}
+
+// A log whose key is ML-DSA-44 promises and proves nothing: its promise
+// counts and dates as any log's, and a proof refuses the bundle, of either
+// Rekor and with a promise that holds beside it, since no checkpoint is the
+// log's.
+func TestALogsKeyOfMLDSAPromisesAndProvesNothing(t *testing.T) {
+	t.Parallel()
+
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := sha256.Sum256(written(t, key.Public()))
+	log := journal{
+		key: key,
+		log: sigstore.Log{
+			ID:      id[:],
+			Key:     key.Public(),
+			BaseURL: "https://" + logName,
+			Valid:   sigstore.Span{Start: time.Now().Add(-24 * time.Hour)},
+		},
+	}
+
+	now := seconds()
+	message := held(t, "P-256").message(t, crypto.SHA256)
+	root := sigstore.Root{Logs: []sigstore.Log{log.log}}
+	first := log.first(t, rekord(message), 77, now)
+	promised := but(first, func(entry *sigstore.Entry) { entry.Proof = nil })
+
+	logs, times, err := sigstore.Entered(root, with(message, promised))
+	if err != nil || logs != 1 || !slices.EqualFunc(times, []time.Time{now}, time.Time.Equal) {
+		t.Errorf("promised: %d logs at %v with %v, where 1 is at %v", logs, times, err, now)
+	}
+
+	for name, entry := range map[string]sigstore.Entry{
+		"promised for another time": but(promised, func(entry *sigstore.Entry) { entry.Time++ }),
+		"promised by another key": but(promised, func(entry *sigstore.Entry) {
+			entry.Promise = journalOf(t, "EdDSA").promise(t, entry.Body, 77, now.Unix())
+		}),
+	} {
+		logs, times, err = sigstore.Entered(root, with(message, entry))
+		if err != nil || logs != 0 || times != nil {
+			t.Errorf("%s: %d logs at %v with %v, where none holds it and nothing refuses it", name, logs, times, err)
+		}
+	}
+
+	for name, entry := range map[string]sigstore.Entry{
+		"promised and proven": first,
+		"proven":              but(first, func(entry *sigstore.Entry) { entry.Promise = nil }),
+		"in the second Rekor": log.second(t, rekordNext(message), 9),
+	} {
+		if logs, _, err = sigstore.Entered(root, with(message, entry)); err == nil {
+			t.Errorf("%s: %d logs hold it, where the bundle is refused", name, logs)
+		}
 	}
 }
 

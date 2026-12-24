@@ -6,6 +6,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -40,12 +41,16 @@ func signedBy(t *testing.T, key crypto.Signer, text string) []byte {
 
 	switch held := key.(type) {
 	case *ecdsa.PrivateKey:
-		if held.Curve.Params().BitSize > 256 {
-			sum := sha512.Sum384([]byte(text))
-			digest, hash = sum[:], crypto.SHA384
-		} else {
+		switch held.Curve {
+		case elliptic.P256():
 			sum := sha256.Sum256([]byte(text))
 			digest, hash = sum[:], crypto.SHA256
+		case elliptic.P384():
+			sum := sha512.Sum384([]byte(text))
+			digest, hash = sum[:], crypto.SHA384
+		default:
+			sum := sha512.Sum512([]byte(text))
+			digest, hash = sum[:], crypto.SHA512
 		}
 	case *rsa.PrivateKey:
 		sum := sha256.Sum256([]byte(text))
@@ -121,7 +126,7 @@ func TestACheckpointOfTheFirstRekorIsRead(t *testing.T) {
 	root := sha256.Sum256([]byte("a tree"))
 	text := treeText("rekor.example - 1234", 42, root[:])
 
-	for _, kind := range []string{"P-256", "P-384", "RSA", "EdDSA"} {
+	for _, kind := range []string{"P-256", "P-384", "P-521", "RSA", "EdDSA"} {
 		key := held(t, kind).key
 		log := sigstore.Log{Key: key.Public()}
 		own := under("rekor.example", plainHash(t, key.Public()), signedBy(t, key, text))
@@ -335,7 +340,7 @@ func TestACheckpointOfTheSecondRekorIsRead(t *testing.T) {
 	witness := keyed(t)
 	beside := under("witness.example", plainHash(t, witness.Public()), signedBy(t, witness, text))
 
-	for _, kind := range []string{"P-256", "P-384", "RSA", "EdDSA"} {
+	for _, kind := range []string{"P-256", "P-384", "P-521", "RSA", "EdDSA"} {
 		key := held(t, kind).key
 		log := sigstore.Log{Key: key.Public(), BaseURL: "https://" + logName}
 		told := namedHash(t, logName, key.Public())

@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json/v2"
@@ -24,8 +25,13 @@ const rootMediaType = "application/vnd.dev.sigstore.trustedroot+json;version=0.1
 const (
 	detailsP256    = "PKIX_ECDSA_P256_SHA_256"
 	detailsP384    = "PKIX_ECDSA_P384_SHA_384"
+	detailsP521    = "PKIX_ECDSA_P521_SHA_512"
 	detailsEd25519 = "PKIX_ED25519"
 	detailsPKCS1   = "PKCS1_RSA_PKCS1V5"
+	detailsRSA2048 = "PKIX_RSA_PKCS1V15_2048_SHA256"
+	detailsRSA3072 = "PKIX_RSA_PKCS1V15_3072_SHA256"
+	detailsRSA4096 = "PKIX_RSA_PKCS1V15_4096_SHA256"
+	detailsMLDSA44 = "ML_DSA_44"
 )
 
 var (
@@ -66,8 +72,11 @@ type Certifier struct {
 type Log struct {
 	// ID is what an entry or a certificate timestamp names the log by.
 	ID []byte
-	// Key is an *ecdsa.PublicKey on P-256 or P-384, an ed25519.PublicKey,
-	// or an *rsa.PublicKey of 2048, 3072 or 4096 bits.
+	// Key is an *ecdsa.PublicKey on P-256, P-384 or P-521, an
+	// ed25519.PublicKey, an *rsa.PublicKey of 2048, 3072 or 4096 bits, or
+	// an *mldsa.PublicKey of ML-DSA-44. Under the last a promise is
+	// verified and nothing else: no checkpoint is one's, and no certificate
+	// timestamp.
 	Key crypto.PublicKey
 	// BaseURL is where the log is served.
 	BaseURL string
@@ -241,10 +250,25 @@ func readKey(details string, raw []byte) (crypto.PublicKey, error) {
 		of, read := map[elliptic.Curve]string{
 			elliptic.P256(): detailsP256,
 			elliptic.P384(): detailsP384,
+			elliptic.P521(): detailsP521,
 		}[held.Curve]
 		named = read && details == of
+	case *rsa.PublicKey:
+		// The details name a size, and the key is to be of it.
+		kind, read := map[int]string{
+			2048: detailsRSA2048,
+			3072: detailsRSA3072,
+			4096: detailsRSA4096,
+		}[held.N.BitLen()]
+		if !read {
+			return nil, fmt.Errorf("%w: it is of %d", errKeySize, held.N.BitLen())
+		}
+
+		named = details == kind
 	case ed25519.PublicKey:
 		named = details == detailsEd25519
+	case *mldsa.PublicKey:
+		named = details == detailsMLDSA44 && held.Parameters() == mldsa.MLDSA44()
 	}
 
 	if !named {
