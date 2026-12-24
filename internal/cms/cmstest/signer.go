@@ -181,6 +181,34 @@ func (c *Chain) Colleague(subject pkix.Name) (*Chain, error) {
 	return &Chain{Root: c.Root, Intermediate: c.Intermediate, Leaf: leaf, key: key, issuer: c.issuer}, nil
 }
 
+// Peer is another leaf of the chain's authority, shaped by options as a chain's
+// own is, with a key and a serial number of its own.
+func (c *Chain) Peer(opts Options) (*Chain, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("leaf key: %w", err)
+	}
+
+	serial, err := rand.Int(rand.Reader, big.NewInt(serials))
+	if err != nil {
+		return nil, fmt.Errorf("serial number: %w", err)
+	}
+
+	template, err := leafOf(opts, time.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	template.SerialNumber, template.SubjectKeyId = serial.Add(serial, big.NewInt(4)), serial.Bytes()
+
+	leaf, err := issue(template, c.Intermediate, key.Public(), c.issuer)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Chain{Root: c.Root, Intermediate: c.Intermediate, Leaf: leaf, key: key, issuer: c.issuer}, nil
+}
+
 func selfSigned(template *x509.Certificate, key *ecdsa.PrivateKey) (*x509.Certificate, error) {
 	return issue(template, template, key.Public(), key)
 }
@@ -281,6 +309,10 @@ type SignOptions struct {
 	// token of it, which the signature then carries: [Chain.Stamp], of an
 	// authority's chain.
 	Stamp func(signature []byte) ([]byte, error)
+	// Bare carries no certificate at all.
+	Bare bool
+	// Twice writes the signer twice: two signers that are the same.
+	Twice bool
 }
 
 // PSS shapes a signature under RSASSA-PSS, SHA-256 throughout unless said.
@@ -309,6 +341,16 @@ type StampOptions struct {
 	// AnotherCertificate names another certificate than the authority's;
 	// NoCertificate names none.
 	AnotherCertificate, NoCertificate bool
+	// Bare carries no certificate: the token is as an authority returns it
+	// when not asked for its certificate.
+	Bare bool
+	// OmitRoot leaves the root out of the carried certificates.
+	OmitRoot bool
+	// Twice has the authority sign twice: a token of two signers.
+	Twice bool
+	// SHA384 states the digest of the signature under SHA-384, and SHA512
+	// under SHA-512, when not under SHA-256; SHA1Digest states it under SHA-1.
+	SHA384, SHA512, SHA1Digest bool
 }
 
 // The identifiers the signer writes.
@@ -321,6 +363,8 @@ var (
 	oidAttrMessageDigest = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 4}
 	oidSHA256            = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
 	oidSHA1              = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
+	oidSHA384            = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 2}
+	oidSHA512            = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 3}
 	oidRSAEncryption     = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
 	oidRSAPSS            = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
 	oidMGF1              = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 8}
@@ -395,6 +439,16 @@ type contentInfo struct {
 	Content     asn1.RawValue `asn1:"explicit,tag:0"`
 }
 
+// What an authority answers a request for a timestamp with.
+type response struct {
+	Status responseStatus
+	Token  asn1.RawValue `asn1:"optional"`
+}
+
+type responseStatus struct {
+	Status int
+}
+
 // Sign makes a detached SignedData over content, SHA-256 throughout, with
 // the leaf: ECDSA as ecdsa-with-SHA256, RSA as rsaEncryption beside a
 // sha256 digest algorithm, the pair openssl cms writes.
@@ -410,13 +464,25 @@ func (c *Chain) Stamp(signature []byte, opts StampOptions) ([]byte, error) {
 		signature = append(bytes.Clone(signature), '!')
 	}
 
-	covered := sha256.Sum256(signature)
+	under, hash := oidSHA256, crypto.SHA256
+
+	switch {
+	case opts.SHA384:
+		under, hash = oidSHA384, crypto.SHA384
+	case opts.SHA512:
+		under, hash = oidSHA512, crypto.SHA512
+	case opts.SHA1Digest:
+		under, hash = oidSHA1, crypto.SHA1
+	}
+
+	covered := hash.New()
+	covered.Write(signature)
 
 	stated, err := asn1.Marshal(statement{
 		Version: 1, Policy: oidTestPolicy, SerialNumber: big.NewInt(1), GenTime: opts.At.UTC().Truncate(time.Second),
 		MessageImprint: imprint{
-			HashAlgorithm: pkix.AlgorithmIdentifier{Algorithm: oidSHA256, Parameters: asn1.NullRawValue},
-			HashedMessage: covered[:],
+			HashAlgorithm: pkix.AlgorithmIdentifier{Algorithm: under, Parameters: asn1.NullRawValue},
+			HashedMessage: covered.Sum(nil),
 		},
 	})
 	if err != nil {
@@ -446,7 +512,30 @@ func (c *Chain) Stamp(signature []byte, opts StampOptions) ([]byte, error) {
 		}}
 	}
 
-	return c.signedData(oidTSTInfo, stated, stated, extra, SignOptions{})
+	return c.signedData(
+		oidTSTInfo,
+		stated,
+		stated,
+		extra,
+		SignOptions{Bare: opts.Bare, OmitRoot: opts.OmitRoot, Twice: opts.Twice},
+	)
+}
+
+// Respond is the response an authority gives a request for a timestamp (RFC
+// 3161, TimeStampResp): a status, 0 when it grants one, and the token, when
+// there is one.
+func Respond(status int, token []byte) ([]byte, error) {
+	answer := response{Status: responseStatus{Status: status}}
+	if token != nil {
+		answer.Token = asn1.RawValue{FullBytes: token}
+	}
+
+	out, err := asn1.Marshal(answer)
+	if err != nil {
+		return nil, fmt.Errorf("TimeStampResp: %w", err)
+	}
+
+	return out, nil
 }
 
 // signedData makes a SignedData over content of a type, which it carries when
@@ -524,6 +613,14 @@ func (c *Chain) signedData(
 		EncapContentInfo: encapsulatedContentInfo{ContentType: contentType, Content: carried},
 		Certificates:     asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: certs},
 		SignerInfos:      []signerInfo{info},
+	}
+
+	if opts.Bare {
+		signed.Certificates = asn1.RawValue{}
+	}
+
+	if opts.Twice {
+		signed.SignerInfos = append(signed.SignerInfos, info)
 	}
 
 	body, err := asn1.Marshal(signed)

@@ -1,6 +1,7 @@
 package cms_test
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/asn1"
 	"errors"
@@ -76,6 +77,32 @@ func TestADatedSignatureOutlivesItsCertificate(t *testing.T) {
 		cms.Bytes(content), signature, nil, cms.Fingerprint(signer.Root), given, time.Now(),
 	); err != nil {
 		t.Errorf("with the authority's root given: %v", err)
+	}
+}
+
+// A timestamp is yet to come when it states a time after the present given,
+// and not when it states that very second.
+func TestADatedSignatureIsHeldToThePresentGiven(t *testing.T) {
+	t.Parallel()
+
+	signer, authority := chain(t, cmstest.Options{}), chain(t, cmstest.Options{Timestamping: true})
+	trusted := cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)}
+	stated := time.Now().Add(-30 * time.Minute).Truncate(time.Second)
+	signature := stamped(t, signer, authority, cmstest.StampOptions{At: stated})
+
+	for name, test := range map[string]struct {
+		now  time.Time
+		want error
+	}{
+		"the second it states": {stated, nil},
+		"the second before":    {stated.Add(-time.Second), cms.ErrSignature},
+	} {
+		_, err := cms.VerifyDated(
+			cms.Bytes(content), signature, nil, cms.Fingerprint(signer.Root), trusted, test.now,
+		)
+		if !errors.Is(err, test.want) {
+			t.Errorf("held to %s: got %v, want %v", name, err, test.want)
+		}
 	}
 }
 
@@ -208,5 +235,179 @@ func held(t *testing.T, name string, opts cmstest.Options, want error) {
 	)
 	if !errors.Is(err, want) {
 		t.Errorf("a timestamp signed with a key for %s: got %v, want %v", name, err, want)
+	}
+}
+
+// answer is an authority's response to a request to date data: one that
+// grants a timestamp of it, half an hour ago unless the options say
+// otherwise.
+func answer(t *testing.T, authority *cmstest.Chain, data []byte, opts cmstest.StampOptions) []byte {
+	t.Helper()
+
+	if opts.At.IsZero() {
+		opts.At = time.Now().Add(-30 * time.Minute)
+	}
+
+	token, err := authority.Stamp(data, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return respond(t, 0, token)
+}
+
+func respond(t *testing.T, status int, token []byte) []byte {
+	t.Helper()
+
+	response, err := cmstest.Respond(status, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return response
+}
+
+func TestATimestampResponseDatesWhatItIsOf(t *testing.T) {
+	t.Parallel()
+
+	authority := chain(t, cmstest.Options{Timestamping: true})
+	pinned := cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)}
+	whole := cms.Authority{
+		Roots:       []*x509.Certificate{authority.Leaf, authority.Intermediate, authority.Root},
+		Fingerprint: cms.Fingerprint(authority.Root),
+	}
+
+	for name, test := range map[string]struct {
+		response []byte
+		trusted  cms.Authority
+	}{
+		"one that carries its certificates":      {answer(t, authority, content, cmstest.StampOptions{}), pinned},
+		"one named by its SHA-1":                 {answer(t, authority, content, cmstest.StampOptions{SHA1: true}), pinned},
+		"one of a digest under SHA-384":          {answer(t, authority, content, cmstest.StampOptions{SHA384: true}), pinned},
+		"one of a digest under SHA-512":          {answer(t, authority, content, cmstest.StampOptions{SHA512: true}), pinned},
+		"one that carries not the root, given":   {answer(t, authority, content, cmstest.StampOptions{OmitRoot: true}), whole},
+		"one that carries no certificate, given": {answer(t, authority, content, cmstest.StampOptions{Bare: true}), whole},
+	} {
+		verified, err := cms.VerifyTimestamp(test.response, content, test.trusted)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+
+			continue
+		}
+
+		if !verified.Signer.Equal(authority.Leaf) || !verified.Root.Equal(authority.Root) ||
+			time.Since(verified.Dated) < 29*time.Minute || time.Since(verified.Dated) > 31*time.Minute {
+			t.Errorf("%s: signer %s, root %s, dated %s",
+				name, verified.Signer.Subject, verified.Root.Subject, verified.Dated)
+		}
+	}
+}
+
+// A timestamp is held to its authority's certificate at the time it states,
+// and not at the clock's: one by a certificate that has expired since dates,
+// and one from before the certificate does not.
+func TestATimestampIsHeldToItsCertificateAtTheTimeItStates(t *testing.T) {
+	t.Parallel()
+
+	gone := chain(t, cmstest.Options{Timestamping: true, NotAfter: time.Now().Add(-time.Minute)})
+
+	if _, err := cms.VerifyTimestamp(
+		answer(t, gone, content, cmstest.StampOptions{}), content,
+		cms.Authority{Fingerprint: cms.Fingerprint(gone.Root)},
+	); err != nil {
+		t.Errorf("one by a certificate that has expired since: %v", err)
+	}
+
+	authority := chain(t, cmstest.Options{Timestamping: true})
+
+	if _, err := cms.VerifyTimestamp(
+		answer(t, authority, content, cmstest.StampOptions{At: time.Now().Add(-2 * time.Hour)}), content,
+		cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)},
+	); !errors.Is(err, cms.ErrChain) {
+		t.Errorf("one from before its certificate: got %v, want %v", err, cms.ErrChain)
+	}
+}
+
+// No clock is read: a response that states a time yet to come dates as any
+// other does. A signature that carries one is refused where a present is
+// given, in VerifyDated.
+func TestATimestampResponseIsHeldToNoClock(t *testing.T) {
+	t.Parallel()
+
+	authority := chain(t, cmstest.Options{Timestamping: true})
+	stated := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	verified, err := cms.VerifyTimestamp(
+		answer(t, authority, content, cmstest.StampOptions{At: stated}), content,
+		cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)},
+	)
+	if err != nil || !verified.Dated.Equal(stated) {
+		t.Errorf("one yet to come: dated %s, %v: want %s", verified.Dated, err, stated)
+	}
+}
+
+func TestATimestampResponseIsRefused(t *testing.T) {
+	t.Parallel()
+
+	authority, stranger := chain(t, cmstest.Options{Timestamping: true}), chain(t, cmstest.Options{Timestamping: true})
+	pinned := cms.Authority{Fingerprint: cms.Fingerprint(authority.Root)}
+	granted := answer(t, authority, content, cmstest.StampOptions{})
+
+	token, err := authority.Stamp(content, cmstest.StampOptions{At: time.Now().Add(-30 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, test := range map[string]struct {
+		response []byte
+		data     []byte
+		trusted  cms.Authority
+		want     error
+	}{
+		"of other data":                      {granted, []byte("other data"), pinned, cms.ErrSignature},
+		"nothing":                            {nil, content, pinned, cms.ErrShape},
+		"no response":                        {[]byte("no response"), content, pinned, cms.ErrShape},
+		"a token, with no response":          {token, content, pinned, cms.ErrShape},
+		"a response and a byte more":         {append(bytes.Clone(granted), 0), content, pinned, cms.ErrShape},
+		"a response cut short":               {granted[:len(granted)-1], content, pinned, cms.ErrShape},
+		"one granted with changes":           {respond(t, 1, token), content, pinned, cms.ErrTimestamp},
+		"one refused":                        {respond(t, 2, nil), content, pinned, cms.ErrTimestamp},
+		"one refused, with a token":          {respond(t, 2, token), content, pinned, cms.ErrTimestamp},
+		"one granted, with no token":         {respond(t, 0, nil), content, pinned, cms.ErrTimestamp},
+		"one granted, with what is no token": {respond(t, 0, []byte{0x04, 0x01, 0x00}), content, pinned, cms.ErrShape},
+		"one of a digest under SHA-1": {
+			answer(t, authority, content, cmstest.StampOptions{SHA1Digest: true}), content, pinned, cms.ErrShape,
+		},
+		"a stranger's": {answer(t, stranger, content, cmstest.StampOptions{}), content, pinned, cms.ErrChain},
+		"one that carries no certificate, none given": {
+			answer(t, authority, content, cmstest.StampOptions{Bare: true}), content, pinned, cms.ErrChain,
+		},
+		"one that carries no certificate, the root alone given": {
+			answer(t, authority, content, cmstest.StampOptions{Bare: true}), content,
+			cms.Authority{Roots: []*x509.Certificate{authority.Root}, Fingerprint: cms.Fingerprint(authority.Root)},
+			cms.ErrChain,
+		},
+		"one that names no certificate": {
+			answer(t, authority, content, cmstest.StampOptions{NoCertificate: true}), content, pinned, cms.ErrShape,
+		},
+		"one its authority signed twice": {
+			answer(t, authority, content, cmstest.StampOptions{Twice: true}), content, pinned, cms.ErrShape,
+		},
+		"under a fingerprint that is none": {granted, content, cms.Authority{Fingerprint: "sectigo"}, cms.ErrFingerprint},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := cms.VerifyTimestamp(
+				test.response,
+				test.data,
+				test.trusted,
+			); !errors.Is(
+				err,
+				test.want,
+			) {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
 	}
 }
