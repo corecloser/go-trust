@@ -17,6 +17,11 @@
 // that authority says the signature was made (RFC 3161), for as long as the
 // authority is believed.
 //
+// The certificate a pin names is the only one trusted, and a chain is held
+// to end at it. It is an authority's root or one of its intermediates: an
+// intermediate vouches for fewer, and the chain stops at it, so the root it
+// was issued under need not be carried or served.
+//
 // No root is looked for in the system's store, and no revocation is read.
 package cms
 
@@ -49,15 +54,16 @@ var oidCommonName = asn1.ObjectIdentifier{2, 5, 4, 3}
 
 // Pin is who a program pins.
 type Pin struct {
-	// Root is the SHA-256 of the root certificate the publisher's certificate
-	// chains to, in hexadecimal.
+	// Root is the SHA-256, in hexadecimal, of the certificate the publisher's
+	// certificate chains to: an authority's root, or an intermediate of its.
 	Root string
 	// CommonName and Organization are the publisher's, as its certificate
 	// writes them: the one organization it names.
 	CommonName, Organization string
-	// TimestampRoot, when it is not empty, is the SHA-256 of the root
-	// certificate of the timestamp authority trusted to say when a signature
-	// was made. Only a signature that authority dated is the publisher's then.
+	// TimestampRoot, when it is not empty, is the SHA-256 of the certificate
+	// the timestamp authority's own chains to, its root or an intermediate
+	// of its: the authority trusted to say when a signature was made. Only
+	// a signature that authority dated is the publisher's then.
 	TimestampRoot string
 }
 
@@ -94,11 +100,12 @@ func ParsePublisher(pin Pin) (Publisher, error) {
 const fingerprintDigits = 64
 
 // Roots is the publisher with the certificates of served added to those a
-// pinned root is looked for among: a file an authority publishes, as PEM, as
-// DER or as a certificates-only PKCS#7. It refuses what is none. A signature
-// may carry its root, and Roots is then not needed; it is called once for
-// each file served otherwise, the timestamp authority's included. A
-// certificate is trusted for the pin that names it, never for being served.
+// pinned certificate is looked for among: a file an authority publishes, as
+// PEM, as DER or as a certificates-only PKCS#7. It refuses what is none. A
+// signature may carry the certificate its pin names, and Roots is then not
+// needed; it is called once for each file served otherwise, the timestamp
+// authority's included. A certificate is trusted for the pin that names it,
+// never for being served.
 func (p Publisher) Roots(served []byte) (Publisher, error) {
 	if p.pin.Root == "" {
 		return Publisher{}, refusal.Of(errNoPublisher)
@@ -116,9 +123,10 @@ func (p Publisher) Roots(served []byte) (Publisher, error) {
 
 // Signed reports whether signature, a detached CMS signature as the
 // publisher serves it, in DER, is over content by a code-signing certificate
-// that bears the name pinned and chains to the root pinned. One of several
-// signers is enough, wherever it comes among them. A certificate bears the
-// name when it has one common name and one organization, those pinned.
+// that bears the name pinned and chains to the certificate pinned. One of
+// several signers is enough, wherever it comes among them. A certificate
+// bears the name when it has one common name and one organization, those
+// pinned.
 //
 // The certificate is held to now, the present as the caller gives it. When
 // the pin names a timestamp authority, it is held to the time that authority

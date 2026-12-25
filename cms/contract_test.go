@@ -129,6 +129,69 @@ func TestThePublisherPinnedSignedIt(t *testing.T) {
 	}
 }
 
+// TestAPinnedIntermediateIsThePin: "The certificate a pin names is the only
+// one trusted, and a chain is held to end at it": pinned to the intermediate
+// that issued its certificate, a publisher signed what it signed with the
+// root carried, served or nowhere, and no one else did.
+func TestAPinnedIntermediateIsThePin(t *testing.T) {
+	t.Parallel()
+
+	signs, another := cmstest.New(t, "Releases", "Publisher Ltd"), cmstest.New(t, "Releases", "Publisher Ltd")
+	content := []byte("what the publisher released")
+	now := time.Now()
+
+	pin := signs.Pin()
+	pin.Root = signs.Issuer()
+	publisher := pinned(t, pin)
+
+	for name, given := range map[string]struct {
+		publisher cms.Publisher
+		signature []byte
+	}{
+		"the root carried":                    {publisher, signs.Sign(content)},
+		"the root neither carried nor served": {publisher, signs.SignWithoutRoot(content)},
+		"the root served":                     {with(t, publisher, signs.Roots()), signs.SignWithoutRoot(content)},
+		"another's root served, and no use":   {with(t, publisher, another.Roots()), signs.SignWithoutRoot(content)},
+	} {
+		if err := given.publisher.Signed(trust.Bytes(content), given.signature, now); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// The same name under another authority, whose intermediate is not the
+	// one pinned.
+	refused(t, "another authority's customer", publisher.Signed(trust.Bytes(content), another.Sign(content), now))
+	refused(t, "another authority's customer, its root served",
+		with(t, publisher, another.Roots()).Signed(trust.Bytes(content), another.Sign(content), now))
+
+	// The intermediate vouches for every certificate it issued: the name is
+	// still the publisher's to bear.
+	pin.Organization = "Another Ltd"
+	refused(t, "another organization under the intermediate",
+		pinned(t, pin).Signed(trust.Bytes(content), signs.Sign(content), now), "Publisher Ltd", "Another Ltd")
+
+	// And held to the time given, as under a root.
+	refused(t, "before the certificate was issued",
+		publisher.Signed(trust.Bytes(content), signs.SignWithoutRoot(content), now.Add(beforeIssue)))
+
+	// A timestamp authority is pinned the same way: by the intermediate
+	// that issued its certificate, it dates a signature past the
+	// publisher's certificate, and another authority does not.
+	authority, other := cmstest.NewAuthority(t), cmstest.NewAuthority(t)
+	made, later := now.Add(-time.Minute), now.Add(afterExpiry)
+
+	pin = signs.Pin()
+	pin.Root, pin.TimestampRoot = signs.Issuer(), authority.Issuer()
+	dating := pinned(t, pin)
+
+	if err := dating.Signed(trust.Bytes(content), signs.SignDated(content, authority, made), later); err != nil {
+		t.Errorf("dated by the authority whose intermediate is pinned, held after the certificate expired: %v", err)
+	}
+
+	refused(t, "dated by another authority, held after the certificate expired",
+		dating.Signed(trust.Bytes(content), signs.SignDated(content, other, made), later))
+}
+
 // TestWhatThePublisherDidNotSignIsRefused: other content, another
 // authority's customer, and another customer of the same authority.
 func TestWhatThePublisherDidNotSignIsRefused(t *testing.T) {

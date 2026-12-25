@@ -44,6 +44,13 @@ func (p Publisher) Pin() cms.Pin {
 	}
 }
 
+// Issuer is the SHA-256 of the certificate that issued the publisher's own,
+// an intermediate of its authority: a [cms.Pin]'s Root for a program that
+// pins that and not the authority's root. Every signature carries it.
+func (p Publisher) Issuer() string {
+	return wire.Fingerprint(p.chain.Intermediate)
+}
+
 // Roots is the file the publisher's authority publishes: its root, as PEM.
 func (p Publisher) Roots() []byte {
 	return rootFile(p.chain)
@@ -89,6 +96,13 @@ func NewAuthority(tb testing.TB) Authority {
 // its root certificate.
 func (a Authority) Root() string {
 	return wire.Fingerprint(a.chain.Root)
+}
+
+// Issuer is the SHA-256 of the certificate that issued the authority's own,
+// an intermediate of its: a [cms.Pin]'s TimestampRoot for a program that
+// pins that and not the root. Every timestamp carries it.
+func (a Authority) Issuer() string {
+	return wire.Fingerprint(a.chain.Intermediate)
 }
 
 // Roots is the file the authority publishes: its root, as PEM.
