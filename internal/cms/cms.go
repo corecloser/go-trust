@@ -141,10 +141,10 @@ var (
 	ErrShape = errors.New("not a CMS SignedData signature")
 	// ErrSignature is a signature that does not verify over the content.
 	ErrSignature = errors.New("the signature does not verify over the content")
-	// ErrChain is a signer whose certificate does not chain to the pinned root.
-	ErrChain = errors.New("the signer's certificate does not chain to the pinned root")
-	// ErrFingerprint is a root fingerprint that is not a SHA-256.
-	ErrFingerprint = errors.New("the root fingerprint must be 64 hex digits")
+	// ErrChain is a signer whose certificate does not chain to the pinned one.
+	ErrChain = errors.New("the signer's certificate does not chain to the pinned certificate")
+	// ErrFingerprint is a pinned fingerprint that is not a SHA-256.
+	ErrFingerprint = errors.New("the pinned fingerprint must be 64 hex digits")
 	// ErrTimestamp is a signature that no pinned authority dated: it carries
 	// no timestamp, or none that holds.
 	ErrTimestamp = errors.New("no timestamp of the signature holds")
