@@ -46,7 +46,7 @@ var (
 	errNoTime      = errors.New("cms: no time is given to hold the certificate to")
 	errName        = errors.New("cms: a pin names the publisher by common name and organization, both")
 	errAnother     = errors.New("signed by the certificate")
-	errRoot        = errors.New("cms: not the SHA-256 of a root certificate, 64 hexadecimal digits")
+	errRoot        = errors.New("cms: not the SHA-256 of a certificate, 64 hexadecimal digits")
 )
 
 //nolint:gochecknoglobals // an immutable identifier.
