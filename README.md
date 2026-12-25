@@ -39,7 +39,7 @@ a verification depends on is in its arguments.
 | --- | --- | --- |
 | `minisign` | the public key as minisign prints it, Ed25519 or SLH-DSA | the `.minisig` or `.minisig2` file |
 | `openpgp` | the whole fingerprint of the key that signs, RSA or Ed25519 | detached, armored or not, or within a clearsigned message |
-| `cms` | the SHA-256 of an authority's root certificate, and the publisher's name under it | detached CMS (PKCS#7) in DER, by a code-signing certificate |
+| `cms` | the SHA-256 of an authority's certificate, its root or an intermediate, and the publisher's name under it | detached CMS (PKCS#7) in DER, by a code-signing certificate |
 
 An OpenPGP publisher serves its key too, and the key block is read between
 the pin and the signature, so that each call is about one served part:
@@ -69,15 +69,17 @@ not act on, its expiry say, is refused rather than taken without it.
 
 A certificate authority's root vouches for every customer it sold a
 certificate to, so a CMS pin is the root and the publisher's name as its
-certificate writes it. The time the certificate is held to is the caller's to
-give:
+certificate writes it. The certificate pinned is the only one trusted, and
+may be an intermediate of the authority, which vouches for fewer: the chain
+stops at it, so its root need not be carried or served. The time the
+certificate is held to is the caller's to give:
 
 ```go
 publisher, err := cms.ParsePublisher(cms.Pin{
     Root: root, CommonName: "Releases", Organization: "Publisher Ltd",
 })
 // ...
-publisher, err = publisher.Roots(served) // when the signature does not carry its root
+publisher, err = publisher.Roots(served) // when the signature does not carry the certificate pinned
 // ...
 err = publisher.Signed(content, signature, time.Now())
 ```
