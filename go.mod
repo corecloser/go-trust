@@ -7,7 +7,7 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.farcloser.world/filesystem v0.2.0
 	go.farcloser.world/integrity v1.0.0-rc.1
-	go.farcloser.world/xos v1.0.0-rc.2
+	go.farcloser.world/xos v1.0.0-rc.3
 	golang.org/x/crypto v0.62.0
 )
 
