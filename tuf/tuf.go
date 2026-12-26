@@ -17,21 +17,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/theupdateframework/go-tuf/v2/metadata"
-	"github.com/theupdateframework/go-tuf/v2/metadata/config"
-	"github.com/theupdateframework/go-tuf/v2/metadata/trustedmetadata"
-	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 	"go.farcloser.world/filesystem/flock"
 	"go.farcloser.world/xos"
 
 	"go.farcloser.world/trust/internal/refusal"
+	wire "go.farcloser.world/trust/internal/tuf"
 )
 
 // ErrOffline is a file that was not read because nothing may be fetched, and
@@ -56,6 +52,8 @@ const (
 	rootsName     = "roots"
 	rootsPattern  = "%d.root.json"
 	timestampName = "timestamp.json"
+	snapshotName  = "snapshot.json"
+	targetsFile   = "targets.json"
 )
 
 // Repository is what a program pins: a TUF repository, by its root of trust
@@ -72,7 +70,7 @@ type Repository struct {
 // and what is no such URL. It reads nothing else, so a pin is checked where
 // it is written, before anything is fetched.
 func ParseRepository(root []byte, address string) (Repository, error) {
-	if _, err := trustedmetadata.New(root); err != nil {
+	if _, err := wire.ReadRoot(root); err != nil {
 		return Repository{}, fmt.Errorf("tuf: the root pinned is no root: %w", err)
 	}
 
@@ -115,6 +113,13 @@ type Source struct {
 // repository does nothing, and what Dir keeps either answers or is
 // [ErrOffline], a name the metadata it keeps does not publish aside.
 //
+// A name the repository's own targets do not publish is looked for under the
+// roles they delegate it to, by its path or by its hash, each role before
+// those it delegates to. The keys that sign are Ed25519, ECDSA on P-256 and
+// P-384, and RSA with PSS and SHA-256: a key of another kind signs nothing.
+// Succinct roles are not read: a name looked for under them is
+// [errors.ErrUnsupported], and no verdict.
+//
 // Calls that share a Dir, in one process or several, go one at a time, and
 // one that waits for its turn waits no longer than its context.
 //
@@ -149,87 +154,34 @@ func (r Repository) Target(ctx context.Context, name string, from Source, when t
 }
 
 func (r Repository) read(ctx context.Context, name string, from Source, when time.Time) ([]byte, error) {
-	through, err := open(ctx, r, from)
-	if err != nil {
-		return nil, err
+	// The reading starts from the pin on every call, never from a root Dir
+	// keeps: the roots published since are verified again, one from the
+	// other, so that nothing on disk is trusted for being there.
+	reading := update{client: from.Client, base: r.base, dir: from.Dir, when: when.UTC()}
+
+	content, err := reading.target(ctx, r.root, name)
+
+	_, unread := errors.AsType[*unreadError](err)
+
+	// With no client the repository said nothing: what does not hold is what
+	// Dir keeps, but for a name that what it keeps does not publish.
+	if err != nil && from.Client == nil && !unread && !errors.Is(err, errUnpublished) {
+		return nil, &unreadError{reason: fmt.Errorf("%w: %w", ErrOffline, err)}
 	}
 
-	settings, err := config.New(r.base, r.root)
-	if err != nil {
-		return nil, fmt.Errorf("tuf: %w", err)
-	}
-
-	settings.LocalMetadataDir = filepath.Join(from.Dir, metadataName)
-	settings.LocalTargetsDir = filepath.Join(from.Dir, targetsName)
-	settings.Fetcher = through
-
-	// The update starts from the pin on every call, never from a root Dir
-	// keeps: the roots published since are read again, through the door, so
-	// that nothing on disk is trusted for being there.
-	update, err := updater.New(settings)
-	if err != nil {
-		return nil, fmt.Errorf("tuf: %w", err)
-	}
-
-	update.UnsafeSetRefTime(when.UTC())
-
-	if err = update.Refresh(); err != nil {
-		// With no client the repository said nothing: what does not hold
-		// is what Dir keeps.
-		if from.Client == nil && !errors.Is(err, ErrOffline) {
-			return nil, &unreadError{reason: fmt.Errorf("%w: %w", ErrOffline, err)}
-		}
-
-		return nil, err //nolint:wrapcheck // worded by verdict, which tells whose error it is
-	}
-
-	file, err := update.GetTargetInfo(name)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by verdict
-	}
-
-	kept, content, err := update.FindCachedTarget(file, "")
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by verdict
-	}
-
-	if kept != "" {
-		return content, nil
-	}
-
-	_, content, err = update.DownloadTarget(file, "", "")
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by verdict
-	}
-
-	return content, nil
+	return content, err
 }
 
-// verdict words an error of an update, and makes a refusal of what is the
+// verdict words an error of a reading, and makes a refusal of what is the
 // repository's doing.
 func (r Repository) verdict(err error) error {
-	var (
-		unread *unreadError
-		path   *fs.PathError
-		link   *os.LinkError
-	)
-
 	worded := fmt.Errorf("tuf: %s: %w", r.base, err)
 
-	switch {
-	// Longer than its metadata says is a download error to the updater, and
-	// the repository's doing all the same.
-	case errors.Is(err, &metadata.ErrDownloadLengthMismatch{}):
-		return refusal.Of(worded)
-	// The updater has no type for a name the repository does not publish,
-	// nor for metadata that is no metadata: what is left once the errors of
-	// the door and of the disk are told apart is the repository's doing.
-	case errors.As(err, &unread), errors.As(err, &path), errors.As(err, &link),
-		errors.Is(err, &metadata.ErrDownload{}):
+	if _, unread := errors.AsType[*unreadError](err); unread {
 		return worded
-	default:
-		return refusal.Of(worded)
 	}
+
+	return refusal.Of(worded)
 }
 
 // lock holds dir against every other call, and waits for it no longer than
