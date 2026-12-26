@@ -4,11 +4,12 @@ go 1.27.3
 
 require (
 	github.com/sigstore/rekor v1.6.6
-	github.com/sigstore/rekor-tiles/v2 v2.4.11
+	github.com/sigstore/rekor-tiles/v2 v2.4.12
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.2
 	github.com/transparency-dev/merkle v0.0.2
 	go.farcloser.world/integrity v1.0.0-rc.1
+	go.farcloser.world/trust v0.1.0
 )
 
 require (
@@ -70,8 +71,8 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261118221215-c8830f628b3f // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
-	google.golang.org/grpc v1.85.0 // indirect
+	google.golang.org/grpc v1.85.1 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
