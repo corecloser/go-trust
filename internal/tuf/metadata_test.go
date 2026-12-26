@@ -93,6 +93,8 @@ func TestARootIsSignedByEveryKindOfKey(t *testing.T) {
 	for name, kind := range map[string]tuftest.Kind{
 		"an Ed25519 key": tuftest.Ed25519, "an ECDSA key on P-256": tuftest.P256,
 		"an ECDSA key on P-384": tuftest.P384, "an RSA key": tuftest.RSA,
+		"an ML-DSA-44 key": tuftest.MLDSA44, "an ML-DSA-65 key": tuftest.MLDSA65,
+		"an ML-DSA-87 key": tuftest.MLDSA87,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -243,6 +245,7 @@ func TestARoleIsSignedByAsManyKeysAsItRequires(t *testing.T) {
 
 	first, second := tuftest.NewKey(t, tuftest.Ed25519), tuftest.NewKey(t, tuftest.P256)
 	larger := tuftest.NewKey(t, tuftest.P384)
+	lattice := tuftest.NewKey(t, tuftest.MLDSA65)
 
 	// second, listed again under another ID.
 	alias := *second
@@ -322,11 +325,53 @@ func TestARoleIsSignedByAsManyKeysAsItRequires(t *testing.T) {
 			map[string]any{}, []string{first.ID}, 1, []*tuftest.Key{first}, wire.ErrSignature,
 		},
 		"a key of a kind that is not read": {
+			map[string]any{first.ID: listed(first, "slh-dsa", "slh-dsa-sha2-128s", nil)},
+			[]string{first.ID},
+			1,
+			[]*tuftest.Key{first},
+			wire.ErrSignature,
+		},
+		"an Ed25519 key listed as an ML-DSA one": {
 			map[string]any{first.ID: listed(first, "ml-dsa", "ml-dsa-65/1", nil)},
 			[]string{first.ID},
 			1,
 			[]*tuftest.Key{first},
 			wire.ErrSignature,
+		},
+		"an ML-DSA-65 key under the scheme of ML-DSA-44": {
+			map[string]any{lattice.ID: listed(lattice, nil, "ml-dsa-44/1", nil)},
+			[]string{lattice.ID},
+			1,
+			[]*tuftest.Key{lattice},
+			wire.ErrSignature,
+		},
+		"an ML-DSA key under a version there is not": {
+			map[string]any{lattice.ID: listed(lattice, nil, "ml-dsa-65/2", nil)},
+			[]string{lattice.ID},
+			1,
+			[]*tuftest.Key{lattice},
+			wire.ErrSignature,
+		},
+		"an ML-DSA key under a version written with a zero before it": {
+			map[string]any{lattice.ID: listed(lattice, nil, "ml-dsa-65/01", nil)},
+			[]string{lattice.ID},
+			1,
+			[]*tuftest.Key{lattice},
+			wire.ErrSignature,
+		},
+		"an ML-DSA key under a scheme of no version": {
+			map[string]any{lattice.ID: listed(lattice, nil, "ml-dsa-65", nil)},
+			[]string{lattice.ID},
+			1,
+			[]*tuftest.Key{lattice},
+			wire.ErrSignature,
+		},
+		"an ML-DSA key and an Ed25519 one, where two are required": {
+			map[string]any{first.ID: first.Listed, lattice.ID: lattice.Listed},
+			[]string{first.ID, lattice.ID},
+			2,
+			[]*tuftest.Key{first, lattice},
+			nil,
 		},
 		"a key under a scheme that is not its kind's": {
 			map[string]any{first.ID: listed(first, nil, "rsassa-pss-sha256", nil)},

@@ -140,7 +140,10 @@ func TestARepositoryOfEveryShapeIsRead(t *testing.T) {
 	t.Parallel()
 
 	shapes := []builder.Options{{Plain: true}, {Sized: true}}
-	for _, keys := range []builder.Kind{builder.Ed25519, builder.P256, builder.P384, builder.RSA} {
+	for _, keys := range []builder.Kind{
+		builder.Ed25519, builder.P256, builder.P384, builder.RSA,
+		builder.MLDSA44, builder.MLDSA65, builder.MLDSA87,
+	} {
 		shapes = append(shapes, builder.Options{Keys: keys}, builder.Options{Keys: keys, Plain: true, Sized: true})
 	}
 

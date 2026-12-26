@@ -9,9 +9,9 @@
 //
 // A signature is over the canonical form of what is signed, as it was served
 // ([Canonical]): what this package does not read of it is signed all the
-// same. The keys read are those the specification names: Ed25519, ECDSA on
-// P-256 and P-384, and RSA with PSS, each with SHA-2. A key of any other kind
-// signs nothing here.
+// same. The keys read are those the specification names, Ed25519, ECDSA on
+// P-256 and P-384, and RSA with PSS, each with SHA-2, and ML-DSA-44, 65 and
+// 87 as TAP 21 has them sign. A key of any other kind signs nothing here.
 //
 // Not read: a delegation to succinct roles (TAP 15), which is
 // [ErrUnsupported] where a name is looked for under one.

@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -13,11 +14,16 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
+	"strings"
 )
 
 // rsaMaxBits is the largest RSA key a signature is checked with: what a
 // repository pays to make one check last.
 const rsaMaxBits = 8192
+
+// mldsaVersion is the one version of what an ML-DSA key signs (TAP 21):
+// "tuf", this byte, and the SHA-512 of the payload.
+const mldsaVersion = 1
 
 // Role is what metadata must be signed by to be a role's: that many of
 // these keys, each a different key.
@@ -80,6 +86,8 @@ func readKey(wire wireKey) (crypto.PublicKey, verifier) {
 		return readECDSA(wire.Scheme, wire.Value.Public)
 	case wire.Type == "rsa" && wire.Scheme == "rsassa-pss-sha256":
 		return readRSA(wire.Value.Public)
+	case wire.Type == "ml-dsa":
+		return readMLDSA(wire.Scheme, wire.Value.Public)
 	default:
 		return nil, nil
 	}
@@ -131,6 +139,26 @@ func readRSA(text string) (crypto.PublicKey, verifier) {
 
 		// The salt is as long as the signer made it.
 		return rsa.VerifyPSS(public, crypto.SHA256, digest[:], signature, nil) == nil
+	}
+}
+
+func readMLDSA(scheme, text string) (crypto.PublicKey, verifier) {
+	public, isMLDSA := readPEM(text).(*mldsa.PublicKey)
+	if !isMLDSA {
+		return nil, nil
+	}
+
+	// The scheme names the parameter set, which is the key's own and never
+	// one taken from a signature, and the version: "ml-dsa-65/1".
+	if scheme != fmt.Sprintf("%s/%d", strings.ToLower(public.Parameters().String()), mldsaVersion) {
+		return nil, nil
+	}
+
+	return public, func(payload, signature []byte) bool {
+		digest := sha512.Sum512(payload)
+
+		// With no context, which is what no options are.
+		return mldsa.Verify(public, append([]byte{'t', 'u', 'f', mldsaVersion}, digest[:]...), signature, nil) == nil
 	}
 }
 
