@@ -9,7 +9,6 @@ require (
 	github.com/sigstore/sigstore-go v1.4.2
 	github.com/transparency-dev/merkle v0.0.2
 	go.farcloser.world/integrity v1.0.0-rc.1
-	go.farcloser.world/trust v0.1.0
 )
 
 require (

@@ -278,8 +278,6 @@ go.farcloser.world/blake3/v2 v2.0.0-rc.6 h1:jAEGcMSq0jhtgEcLbWYptlzm/4yD02tsFKTT
 go.farcloser.world/blake3/v2 v2.0.0-rc.6/go.mod h1:2vtrGI/Dns7OKvS817kn7ZEwUbHVpnTE0zDNGRyZtKU=
 go.farcloser.world/integrity v1.0.0-rc.1 h1:h0e52GJlCPEDMbfkUSLtSSxRxzuncR2UMxHroTGqmzc=
 go.farcloser.world/integrity v1.0.0-rc.1/go.mod h1:hwY1PRCdATliXg5VZcOhWAGMKYuhLF/EReWL4K0FTuE=
-go.farcloser.world/trust v0.1.0 h1:bX5e6dbkqW6tcq5P5MZBWF2BCBQ6MFrWW0tSVKkG2fw=
-go.farcloser.world/trust v0.1.0/go.mod h1:BSqbDrZzE4Oy00JYsA7T4vizEF0j1plUqMuFeitAux0=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 h1:Tq+E65HaNbZTeqcLw6QUhsV+/EIWdkfUH2CQzcrlE5M=
