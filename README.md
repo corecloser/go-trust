@@ -127,6 +127,12 @@ require, expired at the time given, or older than what `Dir` keeps, a file that 
 one named, a name it does not publish. Any other error is no verdict: the repository could
 not be read, or `Dir` could not be used.
 
+A name the repository's own targets do not publish is looked for under the roles they
+delegate it to, by its path or by its hash, each role asked before those it delegates to.
+The keys that sign are Ed25519, ECDSA over P-256 or P-384, and RSA-PSS with SHA-256: a key
+of another kind signs nothing. Succinct roles are not read: a name looked for under them is
+`errors.ErrUnsupported`, and no verdict.
+
 `Dir` keeps what the repository published, the roots among it, and that is what holds the
 repository to its word: once a root was read, the repository as it was before that root is
 refused. A `Dir` is one repository's; calls that share one, in a process or in several, go
