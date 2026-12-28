@@ -35,7 +35,6 @@ const (
 )
 
 var (
-	errUnread      = errors.New("the repository could not be read")
 	errMissing     = errors.New("the repository does not have it")
 	errUnpublished = errors.New("the repository does not publish it")
 	errExpired     = errors.New("it has expired")
@@ -49,6 +48,11 @@ type unreadError struct{ reason error }
 func (u *unreadError) Error() string { return u.reason.Error() }
 
 func (u *unreadError) Unwrap() error { return u.reason }
+
+// unread is the error of a file the repository could not be read for.
+func unread(cause error) error {
+	return &unreadError{reason: fmt.Errorf("%w: %w", ErrUnread, cause)}
+}
 
 // update is one reading of a repository: through the caller's client, or,
 // with none, from what a directory keeps.
@@ -534,7 +538,8 @@ func (u *update) offline(name string) error {
 
 // fetch reads a file of the repository, of limit bytes at most. A file the
 // repository does not have is [errMissing]; one that is longer is the
-// repository's doing, and every other failure is none.
+// repository's doing, and every other failure is none: [ErrUnread], as a
+// file it does not have is too.
 func (u *update) fetch(ctx context.Context, name string, limit int64) ([]byte, error) {
 	if u.client == nil {
 		return nil, u.offline(name)
@@ -549,22 +554,22 @@ func (u *update) fetch(ctx context.Context, name string, limit int64) ([]byte, e
 
 	response, err := u.client.Do(request)
 	if err != nil {
-		return nil, &unreadError{reason: err}
+		return nil, unread(err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	switch {
 	case response.StatusCode == http.StatusNotFound:
-		return nil, &unreadError{reason: fmt.Errorf("%w: %s", errMissing, address)}
+		return nil, unread(fmt.Errorf("%w: %s", errMissing, address))
 	case response.StatusCode != http.StatusOK:
-		return nil, &unreadError{reason: fmt.Errorf("%w: %s answers %s", errUnread, address, response.Status)}
+		return nil, &unreadError{reason: fmt.Errorf("%w: %s answers %s", ErrUnread, address, response.Status)}
 	}
 
 	// One byte more than the file may be tells a longer one from it.
 	content, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
-		return nil, &unreadError{reason: err}
+		return nil, unread(err)
 	}
 
 	if int64(len(content)) > limit {

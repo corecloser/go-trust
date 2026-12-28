@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -330,7 +331,8 @@ func TestARepositoryThatGoesBackIsRefused(t *testing.T) {
 }
 
 // TestARepositoryThatCannotBeReadIsNoRefusal: nothing is known of what it
-// publishes, and the error says so by being no refusal.
+// publishes, and the error says so by being no refusal, and ErrUnread when
+// it is the repository that was not read.
 func TestARepositoryThatCannotBeReadIsNoRefusal(t *testing.T) {
 	t.Parallel()
 
@@ -344,8 +346,8 @@ func TestARepositoryThatCannotBeReadIsNoRefusal(t *testing.T) {
 		})
 
 		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(t.TempDir()), noon())
-		if err == nil || refused(err) || !strings.Contains(err.Error(), "502") {
-			t.Errorf("%v: want an error that is no refusal, and that says 502", err)
+		if !errors.Is(err, tuf.ErrUnread) || refused(err) || !strings.Contains(err.Error(), "502") {
+			t.Errorf("%v: want ErrUnread, no refusal, and 502 said", err)
 		}
 	})
 
@@ -357,8 +359,63 @@ func TestARepositoryThatCannotBeReadIsNoRefusal(t *testing.T) {
 		repository.instead(published, http.NotFound)
 
 		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(t.TempDir()), noon())
-		if err == nil || refused(err) {
-			t.Errorf("%v: want an error that is no refusal", err)
+		if !errors.Is(err, tuf.ErrUnread) || refused(err) {
+			t.Errorf("%v: want ErrUnread, and no refusal", err)
+		}
+	})
+
+	t.Run("a server that hangs up", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+		repository.instead("timestamp.json", func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		})
+
+		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(t.TempDir()), noon())
+		if !errors.Is(err, tuf.ErrUnread) || refused(err) {
+			t.Errorf("%v: want ErrUnread, and no refusal", err)
+		}
+	})
+
+	t.Run("a file cut short", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+		repository.instead("timestamp.json", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Length", "1000")
+			_, _ = writer.Write([]byte(`{"signed":`))
+			// What is written reaches the reader before the connection goes.
+			_ = http.NewResponseController(writer).Flush()
+
+			panic(http.ErrAbortHandler)
+		})
+
+		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(t.TempDir()), noon())
+		if !errors.Is(err, tuf.ErrUnread) || !errors.Is(err, io.ErrUnexpectedEOF) || refused(err) {
+			t.Errorf("%v: want ErrUnread over an unexpected end, and no refusal", err)
+		}
+	})
+
+	t.Run("a call cancelled as the server answers", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		repository.instead("timestamp.json", func(_ http.ResponseWriter, request *http.Request) {
+			cancel()
+			<-request.Context().Done()
+		})
+
+		_, err := repository.pinned(t).Target(ctx, published, repository.online(t.TempDir()), noon())
+		if !errors.Is(err, tuf.ErrUnread) || !errors.Is(err, context.Canceled) || refused(err) {
+			t.Errorf("%v: want ErrUnread over the context's error, and no refusal", err)
 		}
 	})
 
@@ -386,6 +443,102 @@ func TestARepositoryThatCannotBeReadIsNoRefusal(t *testing.T) {
 		if err == nil || refused(err) || repository.asked.Load() != 0 {
 			t.Errorf("%v, %d requests: want an error that is no refusal, and no request",
 				err, repository.asked.Load())
+		}
+	})
+}
+
+// TestWhatIsNotTheRepositoryUnreadIsNotErrUnread: a directory that cannot be
+// used, nothing to read the repository with, and what the repository did
+// itself, are each another error.
+func TestWhatIsNotTheRepositoryUnreadIsNotErrUnread(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a directory that is a file", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+
+		file := filepath.Join(t.TempDir(), "a file")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(file), noon())
+		if err == nil || errors.Is(err, tuf.ErrUnread) || refused(err) || repository.asked.Load() != 0 {
+			t.Errorf("%v, %d requests: want an error that is neither ErrUnread nor a refusal, and no request",
+				err, repository.asked.Load())
+		}
+	})
+
+	t.Run("a directory that cannot keep what was read", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+
+		pinned, dir := repository.pinned(t), t.TempDir()
+
+		if _, err := pinned.Target(t.Context(), published, repository.online(dir), noon()); err != nil {
+			t.Fatal(err)
+		}
+
+		// A file where each directory was: nothing is kept under it any more.
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+
+			path := filepath.Join(dir, entry.Name())
+			if err = os.RemoveAll(path); err == nil {
+				err = os.WriteFile(path, nil, 0o600)
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		asked := repository.asked.Load()
+
+		_, err = pinned.Target(t.Context(), published, repository.online(dir), noon())
+		if err == nil || errors.Is(err, tuf.ErrUnread) || refused(err) || repository.asked.Load() == asked {
+			t.Errorf(
+				"%v, %d requests: want an error that is neither ErrUnread nor a refusal, once the repository answered",
+				err,
+				repository.asked.Load()-asked,
+			)
+		}
+	})
+
+	t.Run("no client", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+
+		_, err := repository.pinned(t).Target(t.Context(), published, tuf.Source{Dir: t.TempDir()}, noon())
+		if !errors.Is(err, tuf.ErrOffline) || errors.Is(err, tuf.ErrUnread) {
+			t.Errorf("%v: want ErrOffline, and not ErrUnread", err)
+		}
+	})
+
+	t.Run("a refusal", func(t *testing.T) {
+		t.Parallel()
+
+		repository := serve(t)
+		repository.Publish(published, []byte("what was published"))
+		repository.instead("timestamp.json", func(writer http.ResponseWriter, _ *http.Request) {
+			_, _ = writer.Write([]byte(`{"signed":{"_type":"timestamp"},"signatures":[]}`))
+		})
+
+		_, err := repository.pinned(t).Target(t.Context(), published, repository.online(t.TempDir()), noon())
+		if !refused(err) || errors.Is(err, tuf.ErrUnread) {
+			t.Errorf("%v: want a refusal, and not ErrUnread", err)
 		}
 	})
 }

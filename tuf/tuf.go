@@ -35,6 +35,13 @@ import (
 // it is not what was kept. It is no verdict on the repository.
 var ErrOffline = errors.New("tuf: offline, and what is kept does not answer")
 
+// ErrUnread is a file that could not be read from the repository: a request
+// that failed, an answer that is neither the file nor its absence, a body cut
+// short, or a file the repository does not have, the root after its last
+// aside. The failure is under it, a context's included. It is no verdict on
+// the repository, and never the error of what Dir could not do.
+var ErrUnread = errors.New("tuf: the repository could not be read")
+
 var (
 	errNoRepository = errors.New("tuf: no repository is pinned")
 	errNoTime       = errors.New("tuf: no time is given to hold the metadata to")
@@ -109,7 +116,8 @@ type Source struct {
 // as the pin and the roots since require, that has expired, that goes back
 // on what Dir keeps, a file that is not the one named, or a name the
 // repository does not publish. Any other error is no verdict: the
-// repository could not be read, or Dir could not be used. With no client the
+// repository could not be read, which is [ErrUnread], or Dir could not be
+// used, which is not. With no client the
 // repository does nothing, and what Dir keeps either answers or is
 // [ErrOffline], a name the metadata it keeps does not publish aside.
 //
