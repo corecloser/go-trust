@@ -129,8 +129,13 @@ not be read, or `Dir` could not be used.
 
 A name the repository's own targets do not publish is looked for under the roles they
 delegate it to, by its path or by its hash, each role asked before those it delegates to.
-The keys that sign are Ed25519, ECDSA over P-256 or P-384, and RSA-PSS with SHA-256: a key
-of another kind signs nothing. Succinct roles are not read: a name looked for under them is
+The keys that sign are Ed25519, ECDSA over P-256 or P-384, RSA-PSS with SHA-256, and
+ML-DSA-44, 65 or 87 as
+[TAP 21](https://github.com/theupdateframework/taps/blob/master/tap21.md) has them sign: a
+key of another kind signs nothing. A timestamp is read up to 16,384 bytes, and an ML-DSA
+signature is 2,420 to 4,627 bytes, written as twice as many characters: a timestamp role
+that requires two ML-DSA-87 keys, three ML-DSA-65 or four ML-DSA-44 is longer than that,
+and refused. Succinct roles are not read: a name looked for under them is
 `errors.ErrUnsupported`, and no verdict.
 
 `Dir` keeps what the repository published, the roots among it, and that is what holds the

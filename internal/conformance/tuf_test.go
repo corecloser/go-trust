@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/hex"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/secure-systems-lab/go-securesystemslib/cjson"
+	sigstoretuf "github.com/sigstore/sigstore-go/pkg/tuf"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
@@ -217,7 +219,7 @@ func TestARepositoryIsReadAsGoTUFReadsIt(t *testing.T) {
 	t.Parallel()
 
 	shapes := []builder.Options{{Plain: true}, {Sized: true}}
-	for _, keys := range []builder.Kind{builder.Ed25519, builder.P256, builder.P384, builder.RSA} {
+	for _, keys := range kinds() {
 		shapes = append(shapes, builder.Options{Keys: keys}, builder.Options{Keys: keys, Plain: true, Sized: true})
 	}
 
@@ -467,6 +469,42 @@ func (w *written) role(name string) *metadata.Metadata[metadata.TargetsType] {
 	return role
 }
 
+// The root of Sigstore's post-quantum staging repository is signed with an
+// ML-DSA-44 key, by a signer that is neither go-tuf nor the kit of these
+// tests.
+func TestSigstoresPostQuantumRootIsRead(t *testing.T) {
+	t.Parallel()
+
+	published := sigstoretuf.StagingPQCRoot()
+
+	theirs, err := metadata.Root().FromBytes(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = theirs.VerifyDelegate(metadata.ROOT, theirs); err != nil {
+		t.Fatalf("go-tuf does not read it: %v", err)
+	}
+
+	root, err := wire.ReadRoot(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if root.Version != theirs.Signed.Version || !root.Expires.Equal(theirs.Signed.Expires) {
+		t.Errorf("version %d that expires %s, and go-tuf reads version %d that expires %s",
+			root.Version, root.Expires, theirs.Signed.Version, theirs.Signed.Expires)
+	}
+}
+
+// kinds are the kinds of key both clients read.
+func kinds() []builder.Kind {
+	return []builder.Kind{
+		builder.Ed25519, builder.P256, builder.P384, builder.RSA,
+		builder.MLDSA44, builder.MLDSA65, builder.MLDSA87,
+	}
+}
+
 func (w *written) newKey() crypto.Signer {
 	w.t.Helper()
 
@@ -484,6 +522,12 @@ func (w *written) newKey() crypto.Signer {
 		key, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	case builder.RSA:
 		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	case builder.MLDSA44:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA44())
+	case builder.MLDSA65:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA65())
+	case builder.MLDSA87:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA87())
 	default:
 		w.t.Fatalf("no kind of key %d", w.kind)
 	}
@@ -528,6 +572,8 @@ func (w *written) signer(key crypto.Signer) signature.Signer {
 		signer, err = signature.LoadECDSASigner(key, hash)
 	case *rsa.PrivateKey:
 		signer, err = signature.LoadRSAPSSSigner(key, crypto.SHA256, &rsa.PSSOptions{Hash: crypto.SHA256})
+	case *mldsa.PrivateKey:
+		signer, err = signature.LoadMLDSASigner(key)
 	default:
 		w.t.Fatalf("no signer for %T", key)
 	}
@@ -666,7 +712,7 @@ func TestARepositoryGoTUFWritesIsRead(t *testing.T) {
 
 	names := map[string]string{"trusted_root.json": metadata.TARGETS, "delegated/file": theirDelegate}
 
-	for _, kind := range []builder.Kind{builder.Ed25519, builder.P256, builder.P384, builder.RSA} {
+	for _, kind := range kinds() {
 		t.Run(fmt.Sprintf("keys of kind %d", kind), func(t *testing.T) {
 			t.Parallel()
 

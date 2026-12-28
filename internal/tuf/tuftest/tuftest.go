@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -38,6 +39,9 @@ const (
 	P256
 	P384
 	RSA
+	MLDSA44
+	MLDSA65
+	MLDSA87
 )
 
 const (
@@ -104,6 +108,20 @@ func NewKey(tb testing.TB, kind Kind) *Key {
 					&rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
 			}
 		}
+	case MLDSA44, MLDSA65, MLDSA87:
+		var private *mldsa.PrivateKey
+
+		parameters := map[Kind]mldsa.Parameters{
+			MLDSA44: mldsa.MLDSA44(), MLDSA65: mldsa.MLDSA65(), MLDSA87: mldsa.MLDSA87(),
+		}[kind]
+
+		if private, err = mldsa.GenerateKey(parameters); err == nil {
+			scheme := strings.ToLower(parameters.String()) + "/1"
+			key.Listed = listed("ml-dsa", scheme, encoded(tb, private.PublicKey()))
+			key.sign = func(payload []byte) ([]byte, error) {
+				return private.Sign(nil, presigned(payload), &mldsa.Options{})
+			}
+		}
 	default:
 		tb.Fatalf("no kind of key %d", kind)
 	}
@@ -117,6 +135,14 @@ func NewKey(tb testing.TB, kind Kind) *Key {
 	key.ID = hex.EncodeToString(id[:])
 
 	return key
+}
+
+// presigned is what an ML-DSA key signs for a payload (TAP 21, version 1):
+// "tuf", the version, and the payload's SHA-512.
+func presigned(payload []byte) []byte {
+	sum := sha512.Sum512(payload)
+
+	return append([]byte{'t', 'u', 'f', 1}, sum[:]...)
 }
 
 func listed(kind, scheme, public string) map[string]any {

@@ -116,7 +116,11 @@ type Source struct {
 // A name the repository's own targets do not publish is looked for under the
 // roles they delegate it to, by its path or by its hash, each role before
 // those it delegates to. The keys that sign are Ed25519, ECDSA on P-256 and
-// P-384, and RSA with PSS and SHA-256: a key of another kind signs nothing.
+// P-384, RSA with PSS and SHA-256, and ML-DSA-44, 65 and 87 (TAP 21): a key
+// of another kind signs nothing. A timestamp is read up to 16,384 bytes, and
+// an ML-DSA signature is 2,420 to 4,627 bytes, written as twice as many
+// characters: a timestamp role that requires two ML-DSA-87 keys, three
+// ML-DSA-65 or four ML-DSA-44 is longer than that, and refused.
 // Succinct roles are not read: a name looked for under them is
 // [errors.ErrUnsupported], and no verdict.
 //
