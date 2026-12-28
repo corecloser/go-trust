@@ -125,7 +125,10 @@ from the pin and follows each root published since, so nothing is believed for b
 disk. What the repository does wrong is `trust.ErrRefused`: metadata not signed as the roots
 require, expired at the time given, or older than what `Dir` keeps, a file that is not the
 one named, a name it does not publish. Any other error is no verdict: the repository could
-not be read, or `Dir` could not be used.
+not be read, which is `tuf.ErrUnread` (a request that failed, an answer that is neither the
+file nor its absence, a body cut short, a file it does not have, the root after its last
+aside),
+or `Dir` could not be used, which is not.
 
 A name the repository's own targets do not publish is looked for under the roles they
 delegate it to, by its path or by its hash, each role asked before those it delegates to.
