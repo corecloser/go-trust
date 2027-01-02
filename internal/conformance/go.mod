@@ -58,7 +58,7 @@ require (
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
 	go.farcloser.world/blake3/v2 v2.0.0-rc.6 // indirect
 	go.farcloser.world/filesystem v0.2.0 // indirect
-	go.farcloser.world/xos v1.0.0-rc.3 // indirect
+	go.farcloser.world/xos v1.0.0-rc.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
